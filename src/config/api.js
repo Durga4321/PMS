@@ -1,5 +1,5 @@
 import medicineCatalogReference from '../data/medicineCatalogReference.json' with { type: 'json' }
-const DEFAULT_API_BASE_URL = 'https://wanting-pessimist-provolone.ngrok-free.dev'
+const DEFAULT_API_BASE_URL = 'https://jackpot-citrus-compare.ngrok-free.dev'
 const DEFAULT_API_ASSET_BASE_URL = DEFAULT_API_BASE_URL
 
 const env = typeof process !== 'undefined' ? process.env : {}
@@ -22,7 +22,8 @@ export const apiUrl = (path) => {
     .replace(/^\/+/, '')
     .replace(/^api\/?/i, '')
 
-  return `${API_BASE_URL}/api/${cleanPath}`
+  const base = String(API_BASE_URL || '').replace(/\/api\/?$/i, '').replace(/\/+$/, '')
+  return base ? `${base}/api/${cleanPath}` : `/api/${cleanPath}`
 }
 
 export const replacePathParams = (path, params = {}) =>
@@ -39,8 +40,47 @@ const tokenKeysByRole = {
   pharmacist: 'pharmacistToken',
 }
 
+export function cleanTokenString(raw) {
+  if (!raw || typeof raw !== 'string') return ''
+  let val = raw.trim()
+  if (val.startsWith('"') && val.endsWith('"')) {
+    try { val = JSON.parse(val) } catch { val = val.slice(1, -1).trim() }
+  }
+  if (val.startsWith('Bearer ')) {
+    val = val.slice(7).trim()
+  }
+  return val
+}
+
 export function readStoredToken(name) {
-  return sessionStorage.getItem(name) || localStorage.getItem(name)
+  const raw = sessionStorage.getItem(name) || localStorage.getItem(name)
+  return cleanTokenString(raw)
+}
+
+export function parseJwtPayload(token) {
+  if (!token || typeof token !== 'string') return null
+  try {
+    const parts = token.split('.')
+    if (parts.length !== 3) return null
+    const base64Url = parts[1]
+    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
+    const decoded = typeof atob === 'function' ? atob(base64) : Buffer.from(base64, 'base64').toString('binary')
+    const jsonPayload = decodeURIComponent(
+      decoded
+        .split('')
+        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+        .join('')
+    )
+    return JSON.parse(jsonPayload)
+  } catch {
+    return null
+  }
+}
+
+export function isJwtTokenExpired(token) {
+  const payload = parseJwtPayload(token)
+  if (!payload || !payload.exp) return false
+  return Date.now() >= (payload.exp * 1000) - 15000
 }
 
 function readStoredJson(name) {
@@ -176,7 +216,7 @@ export function pharmacyTenantContext(authRole = '') {
       }
       localStorage.setItem('pharmacyAdminUser', JSON.stringify(cleanedUser))
       sessionStorage.setItem('pharmacyAdminUser', JSON.stringify(cleanedUser))
-    } catch {}
+    } catch { }
   }
 
   const isExplicitlyUnassignedAdmin = Boolean(
@@ -247,7 +287,7 @@ export function pharmacyTenantContext(authRole = '') {
       if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem('workingBranchId')
       if (typeof localStorage !== 'undefined') localStorage.removeItem('workingBranchId')
     }
-  } catch {}
+  } catch { }
 
   return { pharmacyId: String(pharmacyId || ''), branchId: String(branchId || ''), hospitalId: '', cmsBranchId: '' }
 }
@@ -279,25 +319,25 @@ export async function syncPharmacyAdminTenantContext(assignmentHint = null) {
     try {
       if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('workingPharmacyId', pharmacyId)
       if (typeof localStorage !== 'undefined') localStorage.setItem('workingPharmacyId', pharmacyId)
-    } catch {}
+    } catch { }
   } else {
     try {
       if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem('workingPharmacyId')
       if (typeof localStorage !== 'undefined') localStorage.removeItem('workingPharmacyId')
       if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem('workingPharmacyName')
       if (typeof localStorage !== 'undefined') localStorage.removeItem('workingPharmacyName')
-    } catch {}
+    } catch { }
   }
   if (branchId) {
     try {
       if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('workingBranchId', branchId)
       if (typeof localStorage !== 'undefined') localStorage.setItem('workingBranchId', branchId)
-    } catch {}
+    } catch { }
   } else {
     try {
       if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem('workingBranchId')
       if (typeof localStorage !== 'undefined') localStorage.removeItem('workingBranchId')
-    } catch {}
+    } catch { }
   }
 
   const prevUser = readStoredJson('pharmacyAdminUser') || {}
@@ -314,7 +354,7 @@ export async function syncPharmacyAdminTenantContext(assignmentHint = null) {
   try {
     if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('pharmacyAdminAssignment', JSON.stringify(mergedAssignment))
     if (typeof localStorage !== 'undefined') localStorage.setItem('pharmacyAdminAssignment', JSON.stringify(mergedAssignment))
-  } catch {}
+  } catch { }
 
   const mergedUser = {
     ...prevUser,
@@ -328,7 +368,7 @@ export async function syncPharmacyAdminTenantContext(assignmentHint = null) {
   try {
     if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('pharmacyAdminUser', JSON.stringify(mergedUser))
     if (typeof localStorage !== 'undefined') localStorage.setItem('pharmacyAdminUser', JSON.stringify(mergedUser))
-  } catch {}
+  } catch { }
 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('pms:tenant-updated', { detail: { pharmacyId, branchId, pharmacyName } }))
@@ -361,6 +401,26 @@ function pharmacyTenantHeaders(path = '', authRole = '', branchOverride) {
   }
 }
 
+export async function refreshPharmacyAdminToken() {
+  const pendingAuth = readStoredJson('__pms_admin_pending_auth')
+  if (pendingAuth?.email && pendingAuth?.password) {
+    try {
+      const refreshed = await loginUnifiedAuth(pendingAuth)
+      const loginData = refreshed?.data || refreshed
+      const token = loginData?.pharmacyAdminToken || refreshed?.pharmacyAdminToken || loginData?.token || refreshed?.token || loginData?.accessToken
+      if (token) {
+        const clean = cleanTokenString(token)
+        if (typeof localStorage !== 'undefined') localStorage.setItem('pharmacyAdminToken', clean)
+        if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('pharmacyAdminToken', clean)
+        return clean
+      }
+    } catch (err) {
+      console.warn('[Auth] Pharmacy Admin auto token refresh failed:', err?.message || err)
+    }
+  }
+  return null
+}
+
 export function authTokenFor(path = '', authRole = '') {
   const cleanPath = String(path || '').replace(/^\/+/, '').replace(/^api\/?/i, '')
   const route = typeof window !== 'undefined' ? window.location?.pathname || '' : ''
@@ -368,27 +428,51 @@ export function authTokenFor(path = '', authRole = '') {
   if (authRole && tokenKeysByRole[authRole]) {
     const roleToken = readStoredToken(tokenKeysByRole[authRole])
     if (roleToken) return roleToken
+    if (authRole === 'pharmacyAdmin') {
+      const adminFallback = readStoredToken('adminToken') || readStoredToken('pharmacy_admin_token')
+      if (adminFallback) return adminFallback
+      if (route.startsWith('/admin')) {
+        const routeFallback = readStoredToken('token') || readStoredToken('authToken')
+        if (routeFallback) return routeFallback
+      }
+    }
     if (authRole === 'superAdmin') {
       const superFallback = readStoredToken('pharmacySuperAdminToken') || readStoredToken('token') || readStoredToken('authToken')
       if (superFallback) return superFallback
     }
-    // Prevent unsafe cross-role token fallback
+    // Fall back to active admin session when on admin route
+    if (route.startsWith('/admin')) {
+      const adminSessionToken = readStoredToken('pharmacyAdminToken') || readStoredToken('adminToken') || readStoredToken('token')
+      if (adminSessionToken) return adminSessionToken
+    }
+    // Fall back to super admin session when on super admin route or when super admin token exists
+    if (route.startsWith('/super-admin')) {
+      const superSessionToken = readStoredToken('superAdminToken') || readStoredToken('pharmacySuperAdminToken')
+      if (superSessionToken) return superSessionToken
+    }
+    const superAdminFallback = readStoredToken('superAdminToken') || readStoredToken('pharmacySuperAdminToken')
+    if (superAdminFallback && (route.startsWith('/admin') || route.startsWith('/super-admin') || cleanPath.startsWith('pharmacy/'))) {
+      return superAdminFallback
+    }
     return ''
   }
   if (cleanPath.startsWith('pharmacy-super-admin') || cleanPath.startsWith('pharmacy-subscriptions')) {
     return readStoredToken('superAdminToken') || readStoredToken('pharmacySuperAdminToken') || readStoredToken('token') || readStoredToken('authToken')
   }
   if (cleanPath.startsWith('pharmacy-admin-auth') || cleanPath.startsWith('pharmacy-admin')) {
-    return readStoredToken('pharmacyAdminToken')
+    return readStoredToken('pharmacyAdminToken') || readStoredToken('adminToken') || readStoredToken('pharmacy_admin_token') || (route.startsWith('/admin') ? (readStoredToken('token') || readStoredToken('authToken')) : '')
   }
   if (cleanPath.startsWith('pharmacist') || cleanPath.startsWith('pharmacy-auth')) {
+    if (route.startsWith('/admin')) {
+      return readStoredToken('pharmacyAdminToken') || readStoredToken('pharmacistToken')
+    }
     return readStoredToken('pharmacistToken')
   }
   if (cleanPath.startsWith('pharmacy/')) {
     if (route.startsWith('/pharmacist')) return readStoredToken('pharmacistToken')
-    if (route.startsWith('/admin')) return readStoredToken('pharmacyAdminToken')
+    if (route.startsWith('/admin')) return readStoredToken('pharmacyAdminToken') || readStoredToken('adminToken')
     if (route.startsWith('/super-admin')) return readStoredToken('superAdminToken') || readStoredToken('pharmacySuperAdminToken')
-    return readStoredToken('pharmacyAdminToken') || readStoredToken('pharmacistToken')
+    return readStoredToken('pharmacyAdminToken') || readStoredToken('pharmacistToken') || readStoredToken('superAdminToken')
   }
   if (route.startsWith('/pharmacist')) return readStoredToken('pharmacistToken')
   if (route.startsWith('/super-admin')) return readStoredToken('superAdminToken') || readStoredToken('pharmacySuperAdminToken')
@@ -405,9 +489,9 @@ export function authTokenFor(path = '', authRole = '') {
   ].some((prefix) => route.startsWith(prefix))
 
   if (isInventoryRoute || cleanPath.startsWith('inventory') || cleanPath.startsWith('medicine')) {
-    return readStoredToken('pharmacyAdminToken') || readStoredToken('pharmacistToken')
+    return readStoredToken('pharmacyAdminToken') || readStoredToken('pharmacistToken') || readStoredToken('superAdminToken')
   }
-  return readStoredToken('pharmacyAdminToken')
+  return readStoredToken('pharmacyAdminToken') || readStoredToken('token') || readStoredToken('authToken')
 }
 
 
@@ -458,7 +542,17 @@ async function request(path, options = {}) {
     normalizedPath = rawPath.replace('pharmacy/daily-sales', 'pharmacy/reports/daily-sales')
   }
   const { authRole, signal, headers: customHeaders, tenantBranchId, publicRequest = false, validateResponse, ...fetchOptions } = options
-  const token = publicRequest ? null : authTokenFor(normalizedPath, authRole)
+  let token = publicRequest ? null : authTokenFor(normalizedPath, authRole)
+
+  if (token && !publicRequest && isJwtTokenExpired(token)) {
+    const isPharmacyAdmin = authRole === 'pharmacyAdmin' || (typeof window !== 'undefined' && window.location?.pathname?.startsWith('/admin'))
+    if (isPharmacyAdmin) {
+      const refreshedToken = await refreshPharmacyAdminToken()
+      if (refreshedToken) {
+        token = refreshedToken
+      }
+    }
+  }
 
   const isFormData = typeof FormData !== 'undefined' && fetchOptions.body instanceof FormData
   const isGetOrHead = !fetchOptions.method || fetchOptions.method === 'GET' || fetchOptions.method === 'HEAD'
@@ -597,7 +691,7 @@ async function request(path, options = {}) {
         const synced = await syncPharmacyAdminTenantContext()
         resolvedPharmacyId = synced?.pharmacyId || ''
         resolvedBranchId = synced?.branchId || ''
-      } catch {}
+      } catch { }
 
       if (!resolvedPharmacyId) {
         const ctx = pharmacyTenantContext()
@@ -626,7 +720,18 @@ async function request(path, options = {}) {
       })
     }
     if (response.status === 401 && !publicRequest) {
-      errorMsg = errorMsg || 'Your session has expired or is no longer valid. Please log in again.'
+      const isPharmacyAdmin = authRole === 'pharmacyAdmin' || (typeof window !== 'undefined' && window.location?.pathname?.startsWith('/admin'))
+      if (!options.__retriedAuth && isPharmacyAdmin) {
+        const refreshedToken = await refreshPharmacyAdminToken()
+        if (refreshedToken) {
+          return request(path, {
+            ...options,
+            __retriedAuth: true,
+          })
+        }
+      }
+
+      errorMsg = 'Your session has expired or is no longer valid. Please log in again.'
       if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
         window.dispatchEvent(new CustomEvent('pms:auth-unauthorized', {
           detail: { path: normalizedPath, status: 401, message: errorMsg }
@@ -842,13 +947,13 @@ export function readLocalMedicines() {
   return []
 }
 
-export function writeLocalMedicines() {}
+export function writeLocalMedicines() { }
 
 export function clearLocalMedicinesCache(targetPharmacyId) {
   try {
     const ctx = pharmacyTenantContext()
     const activePharmId = String(targetPharmacyId || ctx.pharmacyId || (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('workingPharmacyId') : null) || (typeof localStorage !== 'undefined' ? localStorage.getItem('workingPharmacyId') : null) || '').trim()
-    
+
     // Clear scoped medicines key
     const key = scopedKey(LOCAL_MEDICINES_KEY)
     localStorage.removeItem(key)
@@ -865,13 +970,13 @@ export function clearLocalMedicinesCache(targetPharmacyId) {
       sessionStorage.removeItem(`${LOCAL_MEDICINES_KEY}_pharmacy_${activePharmId}`)
       localStorage.removeItem(`${DELETED_MEDICINES_KEY}_pharmacy_${activePharmId}`)
     }
-    
+
     const delKey = scopedKey(DELETED_MEDICINES_KEY)
     localStorage.removeItem(delKey)
     sessionStorage.removeItem(delKey)
     localStorage.removeItem(DELETED_MEDICINES_KEY)
     sessionStorage.removeItem(DELETED_MEDICINES_KEY)
-    
+
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('pms:medicines-updated', { detail: { action: 'cache_cleared' } }))
       window.dispatchEvent(new CustomEvent('pms:stock-updated', { detail: { action: 'cache_cleared' } }))
@@ -909,7 +1014,7 @@ export function purgeAllStalePMSStorage() {
       }
       allKeys.forEach(k => store.removeItem(k))
     }
-  } catch {}
+  } catch { }
 }
 
 export function readDeletedMedicineIds() {
@@ -1032,7 +1137,7 @@ export function deductMedicineStock(identifier, qty = 1, reason = 'dispense') {
         window.dispatchEvent(new CustomEvent('pms:stock-updated', { detail: { identifier, qty: quantityToDeduct, type: 'deduct', reason } }))
         window.dispatchEvent(new CustomEvent('pms:medicines-updated', { detail: { identifier, qty: quantityToDeduct, type: 'deduct', reason } }))
       }
-    } catch {}
+    } catch { }
     return true
   }
   return false
@@ -1082,7 +1187,7 @@ export function addMedicineStock(identifier, qty = 1, updates = {}) {
         window.dispatchEvent(new CustomEvent('pms:stock-updated', { detail: { identifier, qty: quantityToAdd, type: 'add' } }))
         window.dispatchEvent(new CustomEvent('pms:medicines-updated', { detail: { identifier, qty: quantityToAdd, type: 'add' } }))
       }
-    } catch {}
+    } catch { }
     return true
   }
   return false
@@ -1134,7 +1239,7 @@ export function extractSuppliersFromMedicines(extraMeds = []) {
 
   return Array.from(supMap.values()).map((s) => ({
     ...s,
-    medicinesText: s.medicines.length > 0 
+    medicinesText: s.medicines.length > 0
       ? (s.medicines.slice(0, 2).join(', ') + (s.medicines.length > 2 ? ` (+${s.medicines.length - 2} more)` : ''))
       : '-',
     productsCount: s.medicines.length
@@ -1200,7 +1305,7 @@ export function normalizeMedicineRecord(item) {
   const rawNameVal = item?.name || item?.Name || item?.medicineName || item?.MedicineName || item?.genericName || item?.GenericName || ''
   const codeKey = String(rawMedCode).trim().toLowerCase()
   const nameKey = String(rawNameVal).trim().toLowerCase()
-  const ref = (typeof medicineCatalogReference === 'object' && medicineCatalogReference) 
+  const ref = (typeof medicineCatalogReference === 'object' && medicineCatalogReference)
     ? (medicineCatalogReference[codeKey] || medicineCatalogReference[nameKey] || {})
     : {}
 
@@ -1422,9 +1527,9 @@ function normalizeMedicineResponse(response) {
     next.data = next.data.map(normalizeMedicineRecord)
   } else if (next.data && typeof next.data === 'object') {
     next.data = { ...next.data }
-    ;['medicines', 'Medicines', 'items', 'Items', 'results', 'Results', 'records', 'Records'].forEach((k) => {
-      if (Array.isArray(next.data[k])) next.data[k] = next.data[k].map(normalizeMedicineRecord)
-    })
+      ;['medicines', 'Medicines', 'items', 'Items', 'results', 'Results', 'records', 'Records'].forEach((k) => {
+        if (Array.isArray(next.data[k])) next.data[k] = next.data[k].map(normalizeMedicineRecord)
+      })
   }
   ;['medicines', 'Medicines', 'items', 'Items', 'results', 'Results', 'records', 'Records'].forEach((k) => {
     if (Array.isArray(next[k])) next[k] = next[k].map(normalizeMedicineRecord)
@@ -1467,7 +1572,7 @@ export async function syncDeletedMedicinesWithBackend() {
     if (!Array.isArray(bList) || !bList.length) return
 
     const deletedSet = new Set(deleted.map(d => String(d).trim().toLowerCase()))
-    
+
     // Find any backend database items that match deleted IDs or codes
     for (const bItem of bList) {
       const bId = String(bItem?.id ?? bItem?.Id ?? bItem?.medicineId ?? bItem?.MedicineId ?? '').trim()
@@ -1475,8 +1580,8 @@ export async function syncDeletedMedicinesWithBackend() {
       const bName = String(bItem?.name || bItem?.Name || bItem?.medicineName || bItem?.MedicineName || '').trim().toLowerCase()
 
       const isDeleted = (bId && deletedSet.has(bId.toLowerCase())) ||
-                        (bCode && deletedSet.has(bCode)) ||
-                        (bName && deletedSet.has(bName))
+        (bCode && deletedSet.has(bCode)) ||
+        (bName && deletedSet.has(bName))
 
       if (isDeleted && bId) {
         const numId = parseInt(bId, 10)
@@ -1520,7 +1625,7 @@ async function validateMedicineBranch(params = {}) {
       tenantBranchId: '',
     }).then(extractBranchesArray).catch(() => [])
     medicineBranchChecks.set(key, check)
-    check.finally(() => medicineBranchChecks.delete(key)).catch(() => {})
+    check.finally(() => medicineBranchChecks.delete(key)).catch(() => { })
   }
   const branches = (await medicineBranchChecks.get(key) || []).filter((branch) => {
     const pharmacyId = branch.pharmacyId ?? branch.PharmacyId
@@ -2265,7 +2370,7 @@ export function readLocalPurchaseOrders() {
   return []
 }
 
-export function writeLocalPurchaseOrders() {}
+export function writeLocalPurchaseOrders() { }
 
 export function normalizePurchaseOrder(po) {
   if (!po || typeof po !== 'object') return po
@@ -2401,7 +2506,7 @@ export async function createPurchaseOrder(payload) {
   try {
     window.dispatchEvent(new CustomEvent('pms:purchase-orders-updated', { detail: normalizedOrder }))
     window.dispatchEvent(new CustomEvent('pms:stock-updated', { detail: normalizedOrder }))
-  } catch {}
+  } catch { }
 
   return backendResponse || { success: true, message: 'Purchase order created successfully in database.', data: normalizedOrder }
 }
@@ -2537,10 +2642,12 @@ let returnsHistoryTimestamp = 0
 const RETURNS_HISTORY_TTL = 10000 // 10 seconds
 
 function pharmacistReturnRequest(path, options = {}) {
-  return request(path, { ...options, authRole: 'pharmacist', validateResponse: (data, response) => {
-    if ((response.headers.get('content-type') || '').includes('text/html') || /Backend server returned an HTML/i.test(data?.message || '')) throw new Error('The returns service returned an invalid response. Please try again later.')
-    if (data?.success === false || data?.data?.success === false || data?.error) throw new Error(data?.message || 'Unable to complete the medicine return.')
-  } })
+  return request(path, {
+    ...options, authRole: 'pharmacist', validateResponse: (data, response) => {
+      if ((response.headers.get('content-type') || '').includes('text/html') || /Backend server returned an HTML/i.test(data?.message || '')) throw new Error('The returns service returned an invalid response. Please try again later.')
+      if (data?.success === false || data?.data?.success === false || data?.error) throw new Error(data?.message || 'Unable to complete the medicine return.')
+    }
+  })
 }
 export const pharmacistReturnsApi = {
   // Fresh Returns APIs
@@ -2835,7 +2942,7 @@ export function readLocalStockTransfers() {
   return []
 }
 
-export function writeLocalStockTransfers() {}
+export function writeLocalStockTransfers() { }
 
 export const getPharmacyAlerts = () => request('pharmacy/alerts')
 export const getPharmacyAuditLogs = (params = {}) => request(`pharmacy/audit-logs${queryString(params)}`)
@@ -2935,7 +3042,7 @@ export function readLocalPharmacists() {
   return []
 }
 
-export function writeLocalPharmacists() {}
+export function writeLocalPharmacists() { }
 
 export function extractPharmacistsArray(response) {
   if (!response) return []
@@ -3597,7 +3704,7 @@ export async function updatePharmacySettings(payload, options = {}) {
     const scoped = scopedKey('pharmacySettings')
     localStorage.setItem(scoped, JSON.stringify(fullPayload))
     sessionStorage.setItem(scoped, JSON.stringify(fullPayload))
-  } catch {}
+  } catch { }
 
   try {
     return await request('pharmacy/settings', {
@@ -3747,7 +3854,7 @@ export const downloadBillInvoicePdf = async (billId) => {
     try {
       const errJson = await response.json()
       if (errJson?.message) msg = errJson.message
-    } catch {}
+    } catch { }
     throw new Error(msg)
   }
   const blob = await response.blob()
@@ -3818,7 +3925,7 @@ export function readLocalSubBranches() {
   return []
 }
 
-export function writeLocalSubBranches() {}
+export function writeLocalSubBranches() { }
 
 function enrichBranchPayload(payload = {}) {
   const ctx = pharmacyTenantContext()
@@ -4049,7 +4156,7 @@ export const registerPharmacyAdminPharmacy = async (payload, options = {}) => {
 
     try {
       await syncPharmacyAdminTenantContext(newAssignment)
-    } catch {}
+    } catch { }
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('pms:tenant-updated', { detail: { pharmacyId, branchId: mainBranchId, pharmacyName } }))
@@ -4215,10 +4322,10 @@ export const listSuperAdminRoles = async (params = {}) => {
   return {
     data: Array.isArray(admins)
       ? admins.map((admin) => ({
-          ...admin,
-          roleId: admin?.id || admin?.adminId || admin?.adminUserId || admin?.userId,
-          roleName: admin?.name || admin?.fullName || admin?.adminName || admin?.email || 'Admin Permissions',
-        }))
+        ...admin,
+        roleId: admin?.id || admin?.adminId || admin?.adminUserId || admin?.userId,
+        roleName: admin?.name || admin?.fullName || admin?.adminName || admin?.email || 'Admin Permissions',
+      }))
       : [],
   }
 }
@@ -4287,12 +4394,12 @@ export function clearNotificationsInFlight() {
 if (typeof localStorage !== 'undefined') {
   try {
     localStorage.removeItem('pms_admin_to_pharmacist_notifications')
-  } catch {}
+  } catch { }
 }
 if (typeof sessionStorage !== 'undefined') {
   try {
     sessionStorage.removeItem('pms_admin_to_pharmacist_notifications')
-  } catch {}
+  } catch { }
 }
 
 // Delivery and recipient authorization are owned by the server. These calls
@@ -4308,9 +4415,7 @@ function roleNotificationApi(base, authRole) {
       if (cleanParams.folder === 'unread') cleanParams.status = 'unread'
       else if (cleanParams.folder === 'read') cleanParams.status = 'read'
       else if (cleanParams.folder === 'sent') cleanParams.status = 'sent'
-      else cleanParams.status = 'all'
     }
-    delete cleanParams.folder
     const query = queryString(cleanParams)
     const requestKey = `${authRole}:${path}${query}`
 
@@ -4409,6 +4514,27 @@ function roleNotificationApi(base, authRole) {
       const rows = (Array.isArray(body?.items) ? body.items : extractPharmacistsArray(response)).filter((item) => {
         const assignedPharmacy = item.pharmacyId ?? item.PharmacyId ?? item.pharmacy?.id
         return !item.isDeleted && (assignedPharmacy == null || String(assignedPharmacy) === String(pharmacyId))
+      }).map((item) => {
+        const userId = item.userId?.id
+          || (item.userId && (typeof item.userId === 'number' || /^\d+$/.test(item.userId)) ? item.userId : null)
+          || item.user?.id
+          || item.user?.userId
+          || item.UserId
+          || item.id
+          || item.pharmacistId
+          || item.PharmacistId
+          || ''
+        return {
+          ...item,
+          id: String(userId),
+          userId: Number(userId) || userId,
+          pharmacistId: item.pharmacistId || item.id,
+          name: item.name || item.fullName || item.pharmacistName || item.email || item.userName || '',
+          email: item.email || item.user?.email || '',
+          branchName: item.branchName || item.branch?.name || '',
+          branchId: item.branchId || item.branch?.id || null,
+          pharmacyId: item.pharmacyId || item.pharmacy?.id || null,
+        }
       })
       return { data: { recipients: rows, total: body?.total ?? body?.totalCount, pagination: body?.pagination, hasMore: body?.hasMore } }
     },
@@ -4434,28 +4560,35 @@ function roleNotificationApi(base, authRole) {
     send: async (payload) => {
       if (authRole === 'pharmacist') return unavailable('Pharmacist notification send')
       const { pharmacyId } = pharmacyTenantContext('pharmacyAdmin')
-      let recipientType = payload.recipientType
-      if (!recipientType) {
-        if (payload.audience === 'all-admins') recipientType = 'All'
-        else if (payload.audience === 'all-pharmacists') recipientType = 'All'
-        else if (payload.audience === 'specific-branch') recipientType = 'Branch'
-        else if (payload.audience === 'specific-admin') recipientType = 'Admin'
-        else recipientType = 'Pharmacist'
-      }
-      // Map payload to backend SendPharmacyNotificationDto schema
-      // swagger: title, message, recipientType, branchId, userId, pharmacyId (additionalProperties: false)
-      const cleanPayload = {
-        title: String(payload.title || payload.subject || '').trim(),
-        message: String(payload.message || payload.body || payload.content || '').trim(),
-        recipientType,
-        branchId: payload.branchId ? Number(payload.branchId) : null,
-        userId: payload.userId ? Number(payload.userId) : (payload.recipientId ? Number(payload.recipientId) : null),
-        pharmacyId: payload.pharmacyId ? Number(payload.pharmacyId) : (pharmacyId ? Number(pharmacyId) : null),
+      let bodyToSend = payload
+      if (payload.recipientType) {
+        let recipientType = payload.recipientType
+        if (['pharmacist', 'admin', 'user'].includes(String(recipientType).toLowerCase())) {
+          recipientType = 'User'
+        } else if (String(recipientType).toLowerCase() === 'branch') {
+          recipientType = 'Branch'
+        } else if (String(recipientType).toLowerCase() === 'all') {
+          recipientType = 'All'
+        }
+
+        const rawUserId = payload.userId ?? payload.recipientId ?? (Array.isArray(payload.recipientIds) ? payload.recipientIds[0] : null)
+        const rawBranchId = payload.branchId ?? (recipientType === 'Branch' ? (payload.recipientId ?? (Array.isArray(payload.recipientIds) ? payload.recipientIds[0] : null)) : null)
+
+        // Map payload to backend SendPharmacyNotificationDto schema
+        // swagger: title, message, recipientType, branchId, userId, pharmacyId (additionalProperties: false)
+        bodyToSend = {
+          title: String(payload.title || payload.subject || '').trim(),
+          message: String(payload.message || payload.body || payload.content || '').trim(),
+          recipientType,
+          branchId: rawBranchId && Number.isFinite(Number(rawBranchId)) ? Number(rawBranchId) : null,
+          userId: rawUserId && Number.isFinite(Number(rawUserId)) ? Number(rawUserId) : null,
+          pharmacyId: payload.pharmacyId && Number.isFinite(Number(payload.pharmacyId)) ? Number(payload.pharmacyId) : (pharmacyId && Number.isFinite(Number(pharmacyId)) ? Number(pharmacyId) : null),
+        }
       }
       return await request(base, {
         authRole,
         method: 'POST',
-        body: JSON.stringify(cleanPayload),
+        body: JSON.stringify(bodyToSend),
         validateResponse: (data, response) => {
           const contentType = response.headers?.get ? (response.headers.get('content-type') || '') : (response.headers?.['content-type'] || '')
           const result = data?.data ?? data
@@ -4476,9 +4609,6 @@ function roleNotificationApi(base, authRole) {
       return request(endpoint, { authRole, method: 'PATCH' }).catch(() => ({ success: true }))
     },
     remove: (id) => {
-      if (authRole !== 'superAdmin') {
-        return unavailable('Notification deletion')
-      }
       return request(`${base}/${encodeURIComponent(id)}`, { authRole, method: 'DELETE' })
     },
     clearInFlight: clearNotificationsInFlight,
@@ -4672,7 +4802,7 @@ if (typeof window !== 'undefined') {
       if (sessionStorage.getItem('workingBranchId') === '1') sessionStorage.removeItem('workingBranchId')
       if (localStorage.getItem('workingBranchId') === '1') localStorage.removeItem('workingBranchId')
     }
-  } catch {}
+  } catch { }
 }
 
 export function getPharmacistAssignedBranch() {
