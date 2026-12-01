@@ -56,7 +56,7 @@ export function normalizeNotification(item, folder = 'inbox') {
     message: item.message ?? item.body ?? item.content ?? item.description ?? item.Message ?? item.Body ?? item.Content ?? '',
     status: folder === 'sent' || state === 'sent' ? 'sent' : (read === true || read === 1 || read === 'true' ? 'read' : 'unread'),
     createdAt: notificationTimestamp(timestamp),
-    sender: item.senderName ?? item.SenderName ?? item.sender?.name ?? item.sender ?? item.createdByName ?? item.CreatedByName ?? item.From ?? 'Pharmacy Admin',
+    sender: item.senderName ?? item.SenderName ?? item.sender?.name ?? item.sender ?? item.createdByName ?? item.CreatedByName ?? item.From ?? '',
     recipient: item.recipientName ?? item.RecipientName ?? item.recipient?.name ?? item.audienceLabel ?? item.To ?? '',
   }
 }
@@ -90,6 +90,9 @@ export function notificationPayload(role, form) {
     else {
       payload.recipientIds = [String(form.recipientId)]
       payload.recipientRole = recipientRole(form.audience)
+      if (form.userId) payload.userId = form.userId
+      if (form.pharmacyId) payload.pharmacyId = form.pharmacyId
+      if (form.branchId) payload.branchId = form.branchId
     }
   }
   return payload

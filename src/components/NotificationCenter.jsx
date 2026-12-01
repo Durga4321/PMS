@@ -190,6 +190,9 @@ export default function NotificationCenter({ role }) {
           email: item.email || item.user?.email,
         })).filter((item) => item.id !== '')
         setRecipients((previous) => recipientPage === 1 ? incoming : [...previous, ...incoming.filter((item) => !previous.some((old) => old.id === item.id))])
+        if (incoming.length === 1 && recipientQuery.trim()) {
+          setForm((value) => value.recipientId ? value : ({ ...value, recipientId: incoming[0].id }))
+        }
         const body = notificationBody(response)
         const total = body.total ?? body.pagination?.total
         setMoreRecipients(body.hasMore ?? (total != null ? recipientPage * 50 < Number(total) : incoming.length === 50))
@@ -280,7 +283,22 @@ export default function NotificationCenter({ role }) {
     const submitted = new FormData(event.currentTarget)
     const submittedForm = { ...form, title: String(submitted.get('title') ?? ''), message: String(submitted.get('message') ?? ''), recipientId: String(submitted.get('recipientId') ?? '') }
     try {
-      const payload = notificationPayload(role, submittedForm)
+      const selectedRecipient = recipients.find((item) => String(item.id) === String(submittedForm.recipientId))
+      let recipientType = 'User'
+      if (submittedForm.audience === 'all-admins' || submittedForm.audience === 'all-pharmacists') recipientType = 'All'
+      else if (submittedForm.audience === 'specific-branch') recipientType = 'Branch'
+      else recipientType = 'User'
+
+      const payload = notificationPayload(role, {
+        ...submittedForm,
+        recipientType,
+        ...(selectedRecipient ? {
+          userId: selectedRecipient.userId || selectedRecipient.id,
+          branchId: selectedRecipient.branchId,
+          pharmacyId: selectedRecipient.pharmacyId
+        } : {})
+      })
+      payload.recipientType = recipientType
       if (targeted && !recipients.some((item) => item.id === submittedForm.recipientId)) throw new Error('Select a recipient before sending.')
       setSending(true)
       await api.send(payload)
