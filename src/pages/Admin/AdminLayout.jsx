@@ -5,8 +5,8 @@ import ThemeToggle from '../../components/ThemeToggle'
 import NotificationBell from '../../components/NotificationBell'
 import AdminSidebar from './AdminSidebar'
 import { adminNavigation } from './adminNavigation'
-import { hasPermission, readAdminPermissions } from '../../config/permissions'
-import { getPharmacyAdminAssignmentStatus } from '../../config/api'
+import { canonicalModule, hasPermission, normalizePermissions, permissionSource, readAdminPermissions } from '../../config/permissions'
+import { getPharmacyAdminAssignmentStatus, getPharmacyAdminAuthPermissions } from '../../config/api'
 import './AdminTopbar.css'
 import './admin.css'
 
@@ -68,8 +68,53 @@ function AdminLayout({ activeLabel, title, subtitle, headerAction, children }) {
 
   const visibleNavigation = useMemo(() => adminNavigation.filter((item) => item.label === 'Dashboard' || hasPermission(permissions, item.label, 'view')), [permissions])
 
-  // Re-fetch and persist assignment on every page load so tenant headers (X-Pharmacy-Id) are always populated
+  // Re-fetch and persist assignment and permissions on every page load
   useEffect(() => {
+    getPharmacyAdminAuthPermissions()
+      .then((res) => {
+        const permData = res?.data || res || {}
+        const backendPerms = permissionSource(res) || permissionSource(permData)
+        if (!backendPerms) return
+        const normalizedBackend = normalizePermissions(backendPerms)
+        const serverModules = new Set(
+          (Array.isArray(backendPerms)
+            ? backendPerms.map((item) => item?.module || item?.Module || item?.name || item?.key)
+            : Object.keys(backendPerms || {})
+          ).map((k) => canonicalModule(k)).filter(Boolean)
+        )
+        for (const store of [sessionStorage, localStorage]) {
+          const raw = store.getItem('pharmacyAdminUser')
+          if (!raw) continue
+          try {
+            const parsed = JSON.parse(raw)
+            const adminId = parsed?.id || parsed?.adminId || parsed?.adminUserId || parsed?.userId
+            const email = String(parsed?.email || '').trim().toLowerCase()
+            store.setItem('pharmacyAdminUser', JSON.stringify({
+              ...parsed,
+              permissions: backendPerms,
+              modulePermissions: backendPerms,
+            }))
+            for (const key of [adminId ? `pms_admin_permissions_${adminId}` : '', email ? `pms_admin_permissions_${email}` : ''].filter(Boolean)) {
+              const cachedRaw = store.getItem(key)
+              if (!cachedRaw) continue
+              const cachedPerms = normalizePermissions(JSON.parse(cachedRaw))
+              const mergedPerms = { ...cachedPerms }
+              Object.keys(normalizedBackend).forEach((mod) => {
+                if (serverModules.has(mod)) {
+                  mergedPerms[mod] = normalizedBackend[mod]
+                }
+              })
+              store.setItem(key, JSON.stringify(mergedPerms))
+            }
+          } catch {
+            // Ignore malformed storage entry
+          }
+        }
+        setPermissions(readAdminPermissions())
+        window.dispatchEvent(new CustomEvent('pms:permissions-updated'))
+      })
+      .catch(() => {})
+
     getPharmacyAdminAssignmentStatus()
       .then((res) => {
         const data = res?.data || res || {}

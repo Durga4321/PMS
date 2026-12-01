@@ -133,7 +133,7 @@ function PmsLanding() {
         <span className="pms-pricing-save-badge">Save {maxSavings || 20}% on Annual</span>
       </div>
 
-      <div className={`pms-pricing-grid pms-pricing-grid--count-${Math.min(visiblePlans.length, 3)}`}>
+      <div className={`pms-pricing-grid${visiblePlans.length > 0 ? ` pms-pricing-grid--count-${Math.min(visiblePlans.length, 3)}` : ''}`}>
         {loadingPlans && visiblePlans.length === 0 ? (
           <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '56px 24px', color: '#64748b' }}>
             <div style={{ width: '36px', height: '36px', border: '3px solid #e2e8f0', borderTopColor: '#0bb8ab', borderRadius: '50%', animation: 'pmsSpin 0.8s linear infinite', margin: '0 auto 16px' }} />
