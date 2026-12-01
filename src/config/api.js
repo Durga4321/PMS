@@ -2614,7 +2614,7 @@ function resolvePharmacyRole(options = {}) {
 export const generateBill = (payload, options = {}) => request('pharmacy/generate-bill', { method: 'POST', body: JSON.stringify(apiPayload(payload)), ...options, authRole: resolvePharmacyRole(options) })
 export const getInvoice = (billId, options = {}) => request(replacePathParams('pharmacy/invoice/{billId}', { billId }), { ...options, authRole: resolvePharmacyRole(options) })
 export const recordPayment = (payload, options = {}) => request('pharmacy/payment', { method: 'POST', body: JSON.stringify(apiPayload(payload)), ...options, authRole: resolvePharmacyRole(options) })
-export const getPendingPharmacyPrescriptions = (params = {}, options = {}) => request(`pharmacy/pending${queryString(params)}`, { ...options, authRole: resolvePharmacyRole(options) })
+export const getPendingPharmacyPrescriptions = (params = {}, options = {}) => request(`pharmacy/pending${queryString(params)}`, { cache: 'no-store', ...options, authRole: resolvePharmacyRole(options) })
 export const getPharmacyPrescription = (id, options = {}) => request(replacePathParams('pharmacy/prescriptions/{id}', { id }), { ...options, authRole: resolvePharmacyRole(options) })
 export const getDailySalesReport = (params = {}, options = {}) => request(`pharmacy/reports/daily-sales${queryString(params)}`, { ...options, authRole: resolvePharmacyRole(options) })
 
@@ -2662,7 +2662,7 @@ export const pharmacistReturnsApi = {
     }
     const fetchPromise = (async () => {
       try {
-        const res = await pharmacistReturnRequest('pharmacy/returns/options', { method: 'GET' })
+        const res = await pharmacistReturnRequest('pharmacy/returns/options', { method: 'GET', cache: 'no-store' })
         returnsOptionsCache = res
         returnsOptionsTimestamp = Date.now()
         return res
@@ -2679,15 +2679,24 @@ export const pharmacistReturnsApi = {
   },
   billItems: async (billId, options = {}) => {
     const rawBillId = String(billId ?? '').trim()
-    try {
-      return await pharmacistReturnRequest(replacePathParams('pharmacy/returns/bills/{billId}/items', { billId: rawBillId }), { method: 'GET', ...options })
-    } catch (err) {
-      if (err.name === 'AbortError') throw err
-      if (err.status === 404 || err.status === 405 || /not found/i.test(err.message)) {
-        return await getBill(rawBillId, { authRole: 'pharmacist', signal: options.signal })
-      }
-      throw err
+    const billIdNum = Number(rawBillId)
+    if (!rawBillId || !Number.isInteger(billIdNum) || billIdNum <= 0) {
+      throw new Error('Please enter a valid numeric Bill ID.')
     }
+    const { branchId, q, ...requestOptions } = options || {}
+    const cleanParams = {}
+    if (branchId != null && String(branchId).trim()) {
+      cleanParams.branchId = String(branchId).trim()
+    }
+    if (q != null && String(q).trim()) {
+      cleanParams.q = String(q).trim()
+    }
+    const path = replacePathParams('pharmacy/returns/bills/{billId}/items', { billId: billIdNum })
+    return await pharmacistReturnRequest(`${path}${queryString(cleanParams)}`, {
+      method: 'GET',
+      cache: 'no-store',
+      ...requestOptions,
+    })
   },
   eligibleMedicines: async (params = {}, options = {}) => {
     const rawBillId = params.billId != null ? String(params.billId).trim() : ''
@@ -2702,18 +2711,14 @@ export const pharmacistReturnsApi = {
     if (params.q != null && String(params.q).trim()) {
       cleanParams.q = String(params.q).trim()
     }
-    return await pharmacistReturnRequest(`pharmacy/returns/eligible-medicines${queryString(cleanParams)}`, { method: 'GET', ...options })
+    return await pharmacistReturnRequest(`pharmacy/returns/eligible-medicines${queryString(cleanParams)}`, { method: 'GET', cache: 'no-store', ...options })
   },
   createPatientReturn: async (payload, options = {}) => {
-    try {
-      return await pharmacistReturnRequest('pharmacy/returns/patient', { method: 'POST', body: JSON.stringify(apiPayload(payload)), ...options })
-    } catch (err) {
-      if (err.name === 'AbortError') throw err
-      if (err.status === 404 || err.status === 405) {
-        return await pharmacistReturnRequest('pharmacy/returns', { method: 'POST', body: JSON.stringify(apiPayload(payload)), ...options })
-      }
-      throw err
-    }
+    return await pharmacistReturnRequest('pharmacy/returns/patient', {
+      method: 'POST',
+      body: JSON.stringify(apiPayload(payload)),
+      ...options,
+    })
   },
   history: async (params = {}, options = {}) => {
     const { force = false } = options
@@ -2738,6 +2743,7 @@ export const pharmacistReturnsApi = {
       try {
         const res = await pharmacistReturnRequest(`pharmacy/returns/history${queryString(cleanParams)}`, {
           method: 'GET',
+          cache: 'no-store',
         })
         returnsHistoryCache = res
         returnsHistoryCacheKey = cacheKey
@@ -2955,7 +2961,7 @@ export const getPharmacyStockMovementReport = (params = {}) => request(`pharmacy
 export const getPharmacyStockSummaryReport = () => request('pharmacy/reports/stock-summary')
 export const getPharmacyTopSellingReport = (params = {}) => request(`pharmacy/reports/top-selling${queryString(params)}`)
 export const getPharmacyAdminDashboard = (params = {}, options = {}) => request(`pharmacy/dashboard${queryString(params)}`, { ...options, authRole: 'pharmacyAdmin' })
-export const getPharmacistDashboard = () => request('pharmacist/dashboard', { authRole: 'pharmacist' })
+export const getPharmacistDashboard = (options = {}) => request('pharmacist/dashboard', { cache: 'no-store', authRole: 'pharmacist', ...options })
 export const getPharmacistInventory = async (params = {}) => {
   const branchId = params.branchId || params.BranchId
   try {
@@ -3742,16 +3748,18 @@ export function createManualPharmacyPrescription(payload) {
 }
 
 // 2. Prescription & Dispensing APIs
-export const getDispensingPatients = (params = {}) =>
-  request(`pharmacy/dispensing/patients${queryString(params)}`, { authRole: 'pharmacist' })
+export const getDispensingPatients = (params = {}, options = {}) =>
+  request(`pharmacy/dispensing/patients${queryString(params)}`, { cache: 'no-store', authRole: 'pharmacist', ...options })
+export const getPatientCompleteHistory = (mobile, options = {}) =>
+  request(`patients/complete-history${queryString({ mobile })}`, { cache: 'no-store', ...options, authRole: resolvePharmacyRole(options) })
 export const getDispensingMedicines = (params = {}) =>
   request(`pharmacy/dispensing/medicines${queryString(params)}`, { authRole: 'pharmacist' })
 export const createDispensingDraft = (payload) =>
   request('pharmacy/dispensing/drafts', { authRole: 'pharmacist', method: 'POST', body: JSON.stringify(apiPayload(payload)) })
 export const updateDispensingDraft = (id, payload) =>
   request(replacePathParams('pharmacy/dispensing/drafts/{id}', { id }), { authRole: 'pharmacist', method: 'PUT', body: JSON.stringify(apiPayload(payload)) })
-export const listDispensingDrafts = (params = {}) =>
-  request(`pharmacy/dispensing/drafts${queryString(params)}`, { authRole: 'pharmacist' })
+export const listDispensingDrafts = (params = {}, options = {}) =>
+  request(`pharmacy/dispensing/drafts${queryString(params)}`, { cache: 'no-store', authRole: 'pharmacist', ...options })
 export const getDispensingDraft = (id) =>
   request(replacePathParams('pharmacy/dispensing/drafts/{id}', { id }), { authRole: 'pharmacist' })
 export const getDispensingPrescriptionDetails = (prescriptionId) =>
@@ -3915,8 +3923,8 @@ export const pharmacistPrescriptionApi = {
 }
 export const getPharmacyAdminAuthPermissions = () => request('pharmacy-admin-auth/permissions', { authRole: 'pharmacyAdmin' })
 export const getSuperAdminProfile = () => request('pharmacy-super-admin-auth/profile')
-export const getPharmacyPrescriptions = (params = {}, options = {}) => request(`pharmacy/prescriptions${queryString(params)}`, { ...options, authRole: resolvePharmacyRole(options) })
-export const getPharmacyDispensingOverview = (params = {}, options = {}) => request(`pharmacy/dispensing${queryString(params)}`, { ...options, authRole: resolvePharmacyRole(options) })
+export const getPharmacyPrescriptions = (params = {}, options = {}) => request(`pharmacy/prescriptions${queryString(params)}`, { cache: 'no-store', ...options, authRole: resolvePharmacyRole(options) })
+export const getPharmacyDispensingOverview = (params = {}, options = {}) => request(`pharmacy/dispensing${queryString(params)}`, { cache: 'no-store', ...options, authRole: resolvePharmacyRole(options) })
 export const getSuperAdminAuditLogs = (params = {}, options = {}) => request(`pharmacy-super-admin/audit-logs${queryString(params)}`, { authRole: 'superAdmin', ...options })
 export const getSuperAdminAuditLogSummary = (options = {}) => request('pharmacy-super-admin/audit-logs/summary', { authRole: 'superAdmin', ...options })
 const SUB_BRANCHES_CACHE_KEY = 'pms_pharmacy_sub_branches'
