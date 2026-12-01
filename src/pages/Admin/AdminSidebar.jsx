@@ -86,7 +86,6 @@ function AdminSidebar({ activeLabel, hospitalName = 'PMS', branchName = 'Admin C
 
   const visibleNavigation = adminNavigation.filter((item) =>
     item.label === 'Dashboard' ||
-    item.label === 'Roles & Permissions' ||
     hasPermission(permissions, item.label, 'view')
   )
 
