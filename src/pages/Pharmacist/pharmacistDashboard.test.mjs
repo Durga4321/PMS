@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import {
+  buildLivePrescriptionQueue,
+  isInProgressQueueStatus,
+  isUrgentQueueRow,
+} from './prescriptionQueueModel.js'
 
 const unwrap = (value) => value?.data?.dashboard || value?.data || value?.dashboard || value || {}
 const field = (object, keys) => keys.map((key) => key.split('.').reduce((value, part) => value?.[part], object)).find((value) => value !== undefined && value !== null)
@@ -233,6 +238,44 @@ test('rows extractor safely unwraps nested data objects for notification lists',
 
   const sample3 = [{ id: 4 }, { id: 5 }, { id: 6 }]
   assert.equal(customRows(sample3).length, 3)
+})
+
+test('live prescription queue merges pending, prescriptions, drafts, and dispensing without duplicates', () => {
+  const queue = buildLivePrescriptionQueue({
+    pendingRows: [
+      { prescriptionId: 1, patientName: 'Patient One', status: 'Pending', createdAt: '2026-12-01T08:00:00Z' },
+    ],
+    prescriptionRows: [
+      { prescriptionId: 1, patientName: 'Patient One', status: 'Pending', createdAt: '2026-12-01T08:00:00Z' },
+      { prescriptionId: 10, patientName: 'Sita Devi', status: 'Dispensed', createdAt: '2026-12-01T09:00:00Z' },
+      { prescriptionId: 12, patientName: 'Ravi Kumar', status: 'Partially Dispensed', priority: 'Urgent', createdAt: '2026-12-01T09:30:00Z' },
+    ],
+    draftRows: [
+      { draftId: 44, patientName: 'Meena Rao', status: 'Draft', updatedAt: '2026-12-01T09:40:00Z' },
+    ],
+    dispensingRows: [
+      { prescriptionId: 1, patientName: 'Patient One', dispensingStatus: 'Dispensed', dispensedAt: '2026-12-01T08:05:00Z' },
+      { prescriptionId: 11, patientName: 'Arjun', dispensingStatus: 'Dispensed', dispensedAt: '2026-12-01T09:20:00Z' },
+    ],
+  })
+
+  // Active items appear first: #12 (Urgent Partially Dispensed), #44 (In Progress draft), #1 (Pending preserved over dispensingRows)
+  assert.equal(queue.length, 5)
+  assert.equal(queue[0].prescriptionId, '12')
+  assert.equal(isUrgentQueueRow(queue[0]), true)
+
+  const pendingRow = queue.find((r) => r.prescriptionId === '1')
+  assert.equal(pendingRow.status, 'Pending')
+
+  const draftRow = queue.find((r) => r.draftId === '44')
+  assert.ok(draftRow)
+  assert.equal(draftRow.status, 'In Progress')
+  assert.equal(draftRow.__isDraft, true)
+  assert.equal(isInProgressQueueStatus(draftRow.status), true)
+
+  // Finished prescriptions appear after active ones, newest ID first
+  assert.equal(queue[3].prescriptionId, '11')
+  assert.equal(queue[4].prescriptionId, '10')
 })
 
 

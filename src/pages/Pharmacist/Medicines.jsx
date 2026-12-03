@@ -97,6 +97,7 @@ export default function PharmacistMedicines() {
   const [categoryFilter, setCategoryFilter] = useState('')
   const [dosageFilter, setDosageFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
+  const [currentPage, setCurrentPage] = useState(1)
 
   // View Modal state
   const [viewingMedicine, setViewingMedicine] = useState(null)
@@ -282,6 +283,32 @@ export default function PharmacistMedicines() {
     })
   }, [branchMedicines, query, apiError])
 
+  const MEDICINES_PAGE_SIZE = 10
+  const totalPages = Math.max(1, Math.ceil(filteredMedicines.length / MEDICINES_PAGE_SIZE))
+  const safePage = Math.min(Math.max(1, currentPage), totalPages)
+  const startIndex = (safePage - 1) * MEDICINES_PAGE_SIZE
+  const paginatedMedicines = useMemo(
+    () => filteredMedicines.slice(startIndex, startIndex + MEDICINES_PAGE_SIZE),
+    [filteredMedicines, startIndex]
+  )
+  const endIndex = Math.min(startIndex + paginatedMedicines.length, filteredMedicines.length)
+
+  const pageNumbers = useMemo(() => {
+    if (totalPages <= 7) {
+      return Array.from({ length: totalPages }, (_, i) => i + 1)
+    }
+    const pages = [1]
+    const windowStart = Math.max(2, safePage - 1)
+    const windowEnd = Math.min(totalPages - 1, safePage + 1)
+    if (windowStart > 2) pages.push('ellipsis-start')
+    for (let p = windowStart; p <= windowEnd; p += 1) {
+      pages.push(p)
+    }
+    if (windowEnd < totalPages - 1) pages.push('ellipsis-end')
+    pages.push(totalPages)
+    return pages
+  }, [totalPages, safePage])
+
   const branchDisplayName = assignedBranch?.name || assignedBranch?.branchName || (assignedBranch?.id ? `Branch ${assignedBranch.id}` : 'Unassigned Branch')
 
   return (
@@ -404,7 +431,10 @@ export default function PharmacistMedicines() {
               <svg viewBox="0 0 24 24" aria-hidden="true" className="search-icon"><circle cx="11" cy="11" r="6" /><path d="m16 16 4 4" /></svg>
               <input
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => {
+                  setQuery(e.target.value)
+                  setCurrentPage(1)
+                }}
                 placeholder="Search by medicine name, generic name, code, brand, batch..."
               />
             </div>
@@ -412,7 +442,10 @@ export default function PharmacistMedicines() {
               <button
                 type="button"
                 className="med-btn med-btn-secondary"
-                onClick={() => setQuery('')}
+                onClick={() => {
+                  setQuery('')
+                  setCurrentPage(1)
+                }}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ width: '15px', height: '15px' }}><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -556,16 +589,17 @@ export default function PharmacistMedicines() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredMedicines.map((m, idx) => {
+                  {paginatedMedicines.map((m, idx) => {
+                    const rowNumber = startIndex + idx + 1
                     const qty = getStock(m)
                     const reorder = getReorderLevel(m)
                     const isOut = qty <= 0
                     const isLow = qty > 0 && qty <= reorder
 
                     return (
-                      <tr key={getId(m) || idx}>
-                        <td>{idx + 1}</td>
-                        <td><code>{m?.medicineCode || m?.MedicineCode || m?.code || `MED-${idx + 1}`}</code></td>
+                      <tr key={getId(m) || rowNumber}>
+                        <td>{rowNumber}</td>
+                        <td><code>{m?.medicineCode || m?.MedicineCode || m?.code || `MED-${rowNumber}`}</code></td>
                         <td>
                           <div style={{ fontWeight: 600, color: '#1e293b' }}>{getName(m)}</div>
                         </td>
@@ -633,6 +667,65 @@ export default function PharmacistMedicines() {
               </table>
             )}
           </div>
+          {!loading && !apiError && filteredMedicines.length > 0 && (
+            <div
+              className="med-pagination"
+              role="navigation"
+              aria-label="Medicines pagination"
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                padding: '14px 20px',
+                borderTop: '1px solid #f1e6eb',
+                backgroundColor: '#fffcfd'
+              }}
+            >
+              <span style={{ fontSize: '0.875rem', color: '#64748b' }}>
+                Showing <strong>{startIndex + 1}</strong>–<strong>{endIndex}</strong> of <strong>{filteredMedicines.length}</strong> medicines
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="med-btn med-btn-secondary"
+                  onClick={() => setCurrentPage((p) => Math.max(1, Math.min(p, totalPages) - 1))}
+                  disabled={safePage <= 1}
+                  style={{ minHeight: '34px', padding: '6px 12px', fontSize: '0.85rem' }}
+                >
+                  Previous
+                </button>
+                {pageNumbers.map((item) => (
+                  typeof item === 'number' ? (
+                    <button
+                      key={item}
+                      type="button"
+                      className={`med-btn ${item === safePage ? 'med-btn-primary' : 'med-btn-secondary'}`}
+                      onClick={() => setCurrentPage(item)}
+                      aria-current={item === safePage ? 'page' : undefined}
+                      style={{ minHeight: '34px', minWidth: '34px', padding: '6px 10px', fontSize: '0.85rem', justifyContent: 'center' }}
+                    >
+                      {item}
+                    </button>
+                  ) : (
+                    <span key={item} style={{ padding: '0 4px', color: '#94a3b8', fontSize: '0.85rem' }}>
+                      …
+                    </span>
+                  )
+                ))}
+                <button
+                  type="button"
+                  className="med-btn med-btn-secondary"
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, Math.max(1, p) + 1))}
+                  disabled={safePage >= totalPages}
+                  style={{ minHeight: '34px', padding: '6px 12px', fontSize: '0.85rem' }}
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* View Medicine Details Modal */}
