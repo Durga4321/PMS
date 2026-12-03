@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import UserProfileMenu from '../../components/UserProfileMenu'
 import ThemeToggle from '../../components/ThemeToggle'
@@ -98,5 +98,5 @@ function SuperAdminTopbar({ onMenu, placeholder = 'Search dashboard, pharmacies,
   )
 }
 
-export default SuperAdminTopbar
+export default memo(SuperAdminTopbar)
 

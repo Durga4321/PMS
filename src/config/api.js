@@ -1,5 +1,5 @@
 import medicineCatalogReference from '../data/medicineCatalogReference.json' with { type: 'json' }
-const DEFAULT_API_BASE_URL = 'https://jackpot-citrus-compare.ngrok-free.dev'
+const DEFAULT_API_BASE_URL = 'https://wanting-pessimist-provolone.ngrok-free.dev'
 const DEFAULT_API_ASSET_BASE_URL = DEFAULT_API_BASE_URL
 
 const env = typeof process !== 'undefined' ? process.env : {}
@@ -535,13 +535,86 @@ export function isAbortError(error) {
   return msg.includes('aborted') || msg.includes('canceled') || msg.includes('cancelled')
 }
 
+// Centralized in-flight GET deduplication & short-TTL cache for safe read-only lookups
+const inFlightGetRequests = new Map()
+const safeReadCache = new Map()
+
+function safeReadCacheTtlMs(normalizedPath = '') {
+  const clean = String(normalizedPath || '').replace(/^\/+/, '').replace(/^api\/?/i, '').toLowerCase()
+  const basePath = clean.split('?')[0]
+  if (
+    basePath.includes('auth') ||
+    basePath.includes('login') ||
+    basePath.includes('logout') ||
+    basePath.includes('permission') ||
+    basePath.includes('role') ||
+    basePath.includes('payment') ||
+    basePath.includes('refund') ||
+    basePath.includes('bill') ||
+    basePath.includes('invoice') ||
+    basePath.includes('subscription') ||
+    basePath.includes('patient') ||
+    basePath.includes('prescription') ||
+    basePath.includes('dispens') ||
+    basePath.includes('pending') ||
+    basePath.includes('inventory') ||
+    basePath.includes('stock') ||
+    basePath.includes('return') ||
+    basePath.includes('alert') ||
+    basePath.includes('notification') ||
+    basePath.includes('audit')
+  ) {
+    return 0
+  }
+  if (
+    basePath.startsWith('medicine-categories') ||
+    basePath.startsWith('medicine-dosage-forms') ||
+    basePath.startsWith('medicine-strengths') ||
+    basePath.startsWith('pincode/')
+  ) {
+    return 60000
+  }
+  if (
+    basePath === 'pharmacy-super-admin/pharmacies' ||
+    basePath === 'pharmacy-super-admin/admins' ||
+    basePath === 'pharmacy-super-admin/branches' ||
+    basePath === 'pharmacy-branches' ||
+    basePath === 'pharmacy/branches'
+  ) {
+    return 15000
+  }
+  return 0
+}
+
+export function clearApiReadCaches() {
+  safeReadCache.clear()
+}
+
+export function clearApiCaches() {
+  inFlightGetRequests.clear()
+  safeReadCache.clear()
+  lastAssignmentData = null
+  lastAssignmentFetchTime = 0
+  lastAssignmentToken = ''
+  if (typeof pharmacistReturnsApi !== 'undefined') {
+    pharmacistReturnsApi.clearOptionsCache?.()
+    pharmacistReturnsApi.clearHistoryCache?.()
+  }
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('pms:auth-logout', clearApiCaches)
+  window.addEventListener('pms:auth-login', clearApiCaches)
+  window.addEventListener('pms:tenant-updated', clearApiReadCaches)
+}
+
 async function request(path, options = {}) {
   let normalizedPath = path
   const rawPath = String(path || '').replace(/^\/+/, '').replace(/^api\/?/i, '')
   if (rawPath === 'pharmacy/daily-sales' || rawPath.startsWith('pharmacy/daily-sales?')) {
     normalizedPath = rawPath.replace('pharmacy/daily-sales', 'pharmacy/reports/daily-sales')
   }
-  const { authRole, signal, headers: customHeaders, tenantBranchId, publicRequest = false, validateResponse, ...fetchOptions } = options
+  const { authRole, signal, headers: customHeaders, tenantBranchId, publicRequest = false, validateResponse, dedupe, ...fetchOptions } = options
   let token = publicRequest ? null : authTokenFor(normalizedPath, authRole)
 
   if (token && !publicRequest && isJwtTokenExpired(token)) {
@@ -556,8 +629,33 @@ async function request(path, options = {}) {
 
   const isFormData = typeof FormData !== 'undefined' && fetchOptions.body instanceof FormData
   const isGetOrHead = !fetchOptions.method || fetchOptions.method === 'GET' || fetchOptions.method === 'HEAD'
-  const controller = new AbortController()
-  const defaultTimeout = 60000
+  const tenantHeaders = publicRequest ? {} : pharmacyTenantHeaders(normalizedPath, authRole, tenantBranchId)
+  const canDedupeGet =
+    isGetOrHead &&
+    !signal &&
+    dedupe !== false &&
+    fetchOptions.cache !== 'no-store' &&
+    fetchOptions.cache !== 'reload' &&
+    !options.__retriedTenant &&
+    !options.__retriedAuth &&
+    !validateResponse
+  const cacheKey = isGetOrHead
+    ? `${apiUrl(normalizedPath)}|${token || 'anon'}|${tenantHeaders['X-Pharmacy-Id'] || ''}|${tenantHeaders['X-Branch-Id'] || ''}`
+    : ''
+  const ttlMs = canDedupeGet ? safeReadCacheTtlMs(normalizedPath) : 0
+  if (ttlMs > 0) {
+    const cachedEntry = safeReadCache.get(cacheKey)
+    if (cachedEntry && Date.now() - cachedEntry.timestamp < ttlMs) {
+      return cachedEntry.data
+    }
+  }
+  if (canDedupeGet && inFlightGetRequests.has(cacheKey)) {
+    return inFlightGetRequests.get(cacheKey)
+  }
+
+  const execute = async () => {
+    const controller = new AbortController()
+    const defaultTimeout = 60000
   const timeoutMs = options.timeout || (isFormData ? 120000 : defaultTimeout);
   let didTimeout = false
   const timeout = setTimeout(() => {
@@ -575,7 +673,7 @@ async function request(path, options = {}) {
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     Accept: 'application/json, text/plain, */*',
     ...(token ? { Authorization: 'Bearer ' + token } : {}),
-    ...(publicRequest ? {} : pharmacyTenantHeaders(normalizedPath, authRole, tenantBranchId)),
+    ...tenantHeaders,
     ...(customHeaders || {}),
   }
 
@@ -779,7 +877,23 @@ async function request(path, options = {}) {
   }
 
   if (validateResponse) validateResponse(data, response)
+  if (!isGetOrHead) {
+    clearApiReadCaches()
+  } else if (ttlMs > 0 && cacheKey) {
+    safeReadCache.set(cacheKey, { data, timestamp: Date.now() })
+  }
   return data
+  }
+
+  if (canDedupeGet && cacheKey) {
+    const promise = execute().finally(() => {
+      inFlightGetRequests.delete(cacheKey)
+    })
+    inFlightGetRequests.set(cacheKey, promise)
+    return promise
+  }
+
+  return execute()
 }
 
 async function downloadRequest(path, filename) {
@@ -820,6 +934,7 @@ export function loginUnifiedAuth(credentials) {
 
 
 export function logoutSuperAdmin(token) {
+  clearApiCaches()
   return request('pharmacy-super-admin-auth/logout', {
     method: 'POST',
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
@@ -864,6 +979,7 @@ export function resetForgottenSuperAdminPassword(payload) {
 
 
 export function logoutPharmacyAdmin(token) {
+  clearApiCaches()
   return request('pharmacy-admin-auth/logout', {
     authRole: 'pharmacyAdmin',
     method: 'POST',
@@ -894,6 +1010,7 @@ export function resetForgottenPharmacyAdminPassword(payload) {
 
 
 export function logoutPharmacist(token) {
+  clearApiCaches()
   return request('pharmacy-auth/logout', {
     method: 'POST',
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
@@ -2994,20 +3111,23 @@ export const getPharmacistInventoryAlerts = (params = {}) => request(`pharmacist
 let assignmentStatusInFlight = null
 let lastAssignmentFetchTime = 0
 let lastAssignmentData = null
+let lastAssignmentToken = ''
 
 export async function getPharmacyAdminAssignmentStatus(options = {}) {
   const { force = false } = options
   const existing = readStoredJson('pharmacyAdminAssignment') || {}
+  const activeToken = authTokenFor('', 'pharmacyAdmin')
 
   const now = Date.now()
-  if (!force && lastAssignmentData && (now - lastAssignmentFetchTime < 15000)) {
+  if (!force && lastAssignmentData && lastAssignmentToken === activeToken && (now - lastAssignmentFetchTime < 45000)) {
     return lastAssignmentData
   }
 
-  if (assignmentStatusInFlight) {
+  if (assignmentStatusInFlight && lastAssignmentToken === activeToken) {
     return assignmentStatusInFlight
   }
 
+  lastAssignmentToken = activeToken
   assignmentStatusInFlight = (async () => {
     try {
       const res = await request('pharmacy-admin-auth/assignment-status', { authRole: 'pharmacyAdmin' })
@@ -4559,7 +4679,10 @@ function roleNotificationApi(base, authRole) {
       }
       // PharmacyAdmin and Pharmacist: GET /api/notifications/unread-count
       // Read unreadCount directly from server.
-      const response = await request('notifications/unread-count', { ...options, authRole }).catch(() => ({ unreadCount: 0 }))
+      const response = await request('notifications/unread-count', { ...options, authRole }).catch((err) => {
+        if (isAbortError(err)) throw err
+        return { unreadCount: 0 }
+      })
       const body = response?.data ?? response
       const rawCount = body?.unreadCount ?? body?.data?.unreadCount ?? body?.count ?? response?.unreadCount ?? (typeof body === 'number' ? body : 0)
       const unreadCount = Number.isFinite(Number(rawCount)) ? Math.max(0, Math.floor(Number(rawCount))) : 0

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { logoutPharmacist, logoutPharmacyAdmin, logoutSuperAdmin } from '../config/api'
+import { clearApiCaches, logoutPharmacist, logoutPharmacyAdmin, logoutSuperAdmin } from '../config/api'
 import { useToast } from './ToastProvider'
 import './UserProfileMenu.css'
 
@@ -152,6 +152,8 @@ function UserProfileMenu({ roleType = 'pharmacy-admin' }) {
     if (token) revoke(token).catch(() => {})
     setOpen(false)
     clearRoleSession(roleType)
+    clearApiCaches()
+    window.dispatchEvent(new CustomEvent('pms:auth-logout', { detail: { roleType } }))
     navigate('/login', { replace: true })
   }
 

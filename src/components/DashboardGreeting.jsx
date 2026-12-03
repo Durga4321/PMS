@@ -69,7 +69,7 @@ function DashboardGreeting({ role, name, subtitle, live = false, className = '' 
 
   return (
     <div className={`dashboard-greeting ${className}`.trim()}>
-      <img className="dashboard-greeting-logo" src={`/greeting-${timeOfDay}.png`} alt={`${greeting} illustration`} />
+      <img className="dashboard-greeting-logo" src={`/greeting-${timeOfDay}.png`} alt={`${greeting} illustration`} decoding="async" />
       <div className="dashboard-greeting-copy">
         <div className="dashboard-greeting-title-row">
           <h1>{greeting}, {displayName}!</h1>
