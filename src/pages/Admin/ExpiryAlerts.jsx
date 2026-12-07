@@ -3,7 +3,13 @@ import { useEffect, useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useToast } from '../../components/ToastProvider'
 import RowActions from '../../components/RowActions'
-import { listMedicines, disposeInventoryBatch } from '../../config/api'
+import {
+  listMedicines,
+  disposeInventoryBatch,
+  getNearExpiryInventory,
+  getExpiredInventory,
+  getNearExpiryInventoryDetails,
+} from '../../config/api'
 import AdminLayout from './AdminLayout'
 
 function normalizeList(response) {
@@ -16,18 +22,29 @@ function normalizeList(response) {
   return []
 }
 
-export const EXPIRY_ALERT_DAYS = 10
+export const EXPIRY_ALERT_DAYS = 90
 
 function expiryOf(item) {
   return item?.expiryDate || item?.ExpiryDate || item?.expiresAt || item?.expiry || item?.Expiry || item?.batch?.expiryDate || ''
 }
 
+function parseFlexibleDate(raw) {
+  if (!raw || raw === '-') return null
+  if (raw instanceof Date) return isNaN(raw) ? null : raw
+  const str = String(raw).trim()
+  const dmy = str.match(/^(\d{2})[-/](\d{2})[-/](\d{4})$/)
+  if (dmy) {
+    const d = new Date(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1]))
+    return isNaN(d) ? null : d
+  }
+  const d = new Date(str)
+  return isNaN(d) ? null : d
+}
+
 function daysLeftOf(item) {
   if (item?.daysLeft !== undefined && item?.daysLeft !== null && item?.daysLeft !== '') return Number(item.daysLeft)
-  const raw = expiryOf(item)
-  if (!raw) return null
-  const exp = new Date(raw)
-  if (isNaN(exp)) return null
+  const exp = parseFlexibleDate(expiryOf(item))
+  if (!exp) return null
   const today = new Date()
   today.setHours(0, 0, 0, 0)
   exp.setHours(0, 0, 0, 0)
@@ -36,8 +53,12 @@ function daysLeftOf(item) {
 
 function formatDate(raw) {
   if (!raw) return '-'
-  const d = new Date(raw)
-  return isNaN(d) ? String(raw) : d.toISOString().slice(0, 10)
+  const d = parseFlexibleDate(raw)
+  if (!d) return String(raw)
+  const yyyy = d.getFullYear()
+  const mm = String(d.getMonth() + 1).padStart(2, '0')
+  const dd = String(d.getDate()).padStart(2, '0')
+  return `${yyyy}-${mm}-${dd}`
 }
 
 function stockOf(item) {
@@ -97,8 +118,32 @@ export default function ExpiryAlerts() {
   async function loadAlerts() {
     setLoading(true)
     try {
-      const response = await listMedicines({ page: 1, pageSize: 1000 })
-      const alerts = normalizeList(response)
+      const results = await Promise.allSettled([
+        getNearExpiryInventory(),
+        getExpiredInventory({ authRole: 'pharmacyAdmin' }),
+        getNearExpiryInventoryDetails({ days: EXPIRY_ALERT_DAYS }, { authRole: 'pharmacyAdmin' }),
+        listMedicines({ page: 1, pageSize: 1000 }),
+      ])
+
+      const fulfilled = results.filter((r) => r.status === 'fulfilled')
+      if (!fulfilled.length) {
+        const firstErr = results.find((r) => r.status === 'rejected')?.reason
+        throw firstErr || new Error('Unable to load expiry alerts.')
+      }
+
+      const merged = new Map()
+      fulfilled.forEach((res) => {
+        normalizeList(res.value).forEach((item, index) => {
+          const name = getMedicineName(item)
+          const batch = item?.batchNo || item?.batchNumber || item?.batchId || ''
+          const id = item?._id || item?.id || item?.medicineId || ''
+          const key = `${String(id || name).trim().toLowerCase()}::${String(batch).trim().toLowerCase()}::${formatDate(expiryOf(item))}`
+          const existing = merged.get(key)
+          merged.set(key, existing ? { ...existing, ...item } : { ...item, _fallbackIndex: index })
+        })
+      })
+
+      const alerts = Array.from(merged.values())
         .map((m) => {
           const daysLeft = daysLeftOf(m)
           return {

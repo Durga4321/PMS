@@ -24,6 +24,8 @@
   width: 100%;
   max-width: 1320px;
   margin: 0 auto;
+  padding: 0 28px 48px;
+  box-sizing: border-box;
 }
 
 /* Header */

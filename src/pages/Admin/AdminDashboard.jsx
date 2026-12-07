@@ -161,15 +161,39 @@ function getItemStock(item) {
   return 0
 }
 
+const dashboardMemoryCache = new Map()
+
+function getDashboardCacheKey() {
+  try {
+    const pharmacyId = String(sessionStorage.getItem('workingPharmacyId') || localStorage.getItem('workingPharmacyId') || '')
+    const branchId = String(sessionStorage.getItem('workingBranchId') || localStorage.getItem('workingBranchId') || '')
+    const token = sessionStorage.getItem('pharmacyAdminToken') || localStorage.getItem('pharmacyAdminToken') || sessionStorage.getItem('superAdminToken') || localStorage.getItem('superAdminToken') || ''
+    if (!token) return ''
+    return `${pharmacyId}:${branchId}:${token.slice(-16)}`
+  } catch {
+    return ''
+  }
+}
+
+function updateDashboardCache(key, patch) {
+  if (!key) return
+  const prev = dashboardMemoryCache.get(key) || {}
+  dashboardMemoryCache.set(key, { ...prev, ...patch })
+}
+
 function AdminDashboard() {
   const navigate = useNavigate()
-  const [dashboard, setDashboard] = useState(null)
-  const [medicinesList, setMedicinesList] = useState([])
-  const [inventoryList, setInventoryList] = useState([])
-  const [billsList, setBillsList] = useState([])
-  const [dailySalesData, setDailySalesData] = useState(null)
-  const [paymentsList, setPaymentsList] = useState([])
-  const [branchesList, setBranchesList] = useState([])
+  const initialCache = useMemo(() => {
+    const key = getDashboardCacheKey()
+    return key ? (dashboardMemoryCache.get(key) || {}) : {}
+  }, [])
+  const [dashboard, setDashboard] = useState(initialCache.dashboard ?? null)
+  const [medicinesList, setMedicinesList] = useState(initialCache.medicinesList ?? [])
+  const [inventoryList, setInventoryList] = useState(initialCache.inventoryList ?? [])
+  const [billsList, setBillsList] = useState(initialCache.billsList ?? [])
+  const [dailySalesData, setDailySalesData] = useState(initialCache.dailySalesData ?? null)
+  const [paymentsList, setPaymentsList] = useState(initialCache.paymentsList ?? [])
+  const [branchesList, setBranchesList] = useState(initialCache.branchesList ?? [])
   const [loading, setLoading] = useState(false)
   const [salesFilter, setSalesFilter] = useState('7d')
   const [dashboardError, setDashboardError] = useState('')
@@ -224,29 +248,45 @@ function AdminDashboard() {
       return
     }
 
-    setLoading(true)
+    const cacheKey = getDashboardCacheKey()
+    const hasCachedData = Boolean(cacheKey && dashboardMemoryCache.get(cacheKey)?.dashboard)
+    if (!hasCachedData) {
+      setLoading(true)
+    }
 
     // Stage 1: Fast metrics and branch overview with independent controllers
-    const pDash = getPharmacyAdminDashboard({ range: 'today' }, { signal: getChildSignal('dashboard'), timeout: 15000 })
-    const pBranch = listPharmacyBranches({}, { signal: getChildSignal('branches'), timeout: 15000 })
+    const pDash = getPharmacyAdminDashboard({ range: 'today' }, { signal: getChildSignal('dashboard'), timeout: 30000 })
+    const pBranch = listPharmacyBranches({}, { signal: getChildSignal('branches'), timeout: 30000 })
 
     Promise.allSettled([pDash, pBranch]).then(([dashRes, branchRes]) => {
       if (currentRequestId !== dashboardRequest.current) return
-      if (dashRes.status === 'fulfilled') setDashboard(unwrap(dashRes.value))
-      if (branchRes.status === 'fulfilled') setBranchesList(unwrapArray(branchRes.value))
+      if (dashRes.status === 'fulfilled') {
+        const dashVal = unwrap(dashRes.value)
+        setDashboard(dashVal)
+        updateDashboardCache(cacheKey, { dashboard: dashVal })
+      }
+      if (branchRes.status === 'fulfilled') {
+        const branchVal = unwrapArray(branchRes.value)
+        setBranchesList(branchVal)
+        updateDashboardCache(cacheKey, { branchesList: branchVal })
+      }
     })
 
     // Stage 2: Operational Data with independent controllers
-    const pMed = listMedicines({}, { signal: getChildSignal('medicines'), timeout: 20000, throwOnError: true })
-    const pInv = getInventory({}, { signal: getChildSignal('inventory'), timeout: 20000 })
-    const pBills = listBills({}, { signal: getChildSignal('bills'), timeout: 20000 })
-    const pDaily = getDailySalesReport({}, { signal: getChildSignal('dailySales'), timeout: 20000 })
-    const pPay = getPharmacyPayments({}, { signal: getChildSignal('payments'), timeout: 20000 })
+    const pMed = listMedicines({}, { signal: getChildSignal('medicines'), timeout: 60000, throwOnError: true })
+    const pInv = getInventory({}, { signal: getChildSignal('inventory'), timeout: 30000 })
+    const pBills = listBills({}, { signal: getChildSignal('bills'), timeout: 30000 })
+    const pDaily = getDailySalesReport({}, { signal: getChildSignal('dailySales'), timeout: 30000 })
+    const pPay = getPharmacyPayments({}, { signal: getChildSignal('payments'), timeout: 30000 })
 
     pMed
       .then((res) => {
         controllersRef.current.delete('medicines')
-        if (currentRequestId === dashboardRequest.current) setMedicinesList(unwrapArray(res))
+        if (currentRequestId === dashboardRequest.current) {
+          const val = unwrapArray(res)
+          setMedicinesList(val)
+          updateDashboardCache(cacheKey, { medicinesList: val })
+        }
       })
       .catch((err) => {
         controllersRef.current.delete('medicines')
@@ -259,28 +299,44 @@ function AdminDashboard() {
     pInv
       .then((res) => {
         controllersRef.current.delete('inventory')
-        if (currentRequestId === dashboardRequest.current) setInventoryList(unwrapArray(res))
+        if (currentRequestId === dashboardRequest.current) {
+          const val = unwrapArray(res)
+          setInventoryList(val)
+          updateDashboardCache(cacheKey, { inventoryList: val })
+        }
       })
       .catch(() => { controllersRef.current.delete('inventory') })
 
     pBills
       .then((res) => {
         controllersRef.current.delete('bills')
-        if (currentRequestId === dashboardRequest.current) setBillsList(unwrapArray(res))
+        if (currentRequestId === dashboardRequest.current) {
+          const val = unwrapArray(res)
+          setBillsList(val)
+          updateDashboardCache(cacheKey, { billsList: val })
+        }
       })
       .catch(() => { controllersRef.current.delete('bills') })
 
     pDaily
       .then((res) => {
         controllersRef.current.delete('dailySales')
-        if (currentRequestId === dashboardRequest.current) setDailySalesData(unwrap(res))
+        if (currentRequestId === dashboardRequest.current) {
+          const val = unwrap(res)
+          setDailySalesData(val)
+          updateDashboardCache(cacheKey, { dailySalesData: val })
+        }
       })
       .catch(() => { controllersRef.current.delete('dailySales') })
 
     pPay
       .then((res) => {
         controllersRef.current.delete('payments')
-        if (currentRequestId === dashboardRequest.current) setPaymentsList(unwrapArray(res))
+        if (currentRequestId === dashboardRequest.current) {
+          const val = unwrapArray(res)
+          setPaymentsList(val)
+          updateDashboardCache(cacheKey, { paymentsList: val })
+        }
       })
       .catch(() => { controllersRef.current.delete('payments') })
 

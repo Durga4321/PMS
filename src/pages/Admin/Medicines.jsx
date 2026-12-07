@@ -269,9 +269,20 @@ function optionValue(item) {
   return item?.name || item?.category || item?.dosageForm || item?.value || item?.label || ''
 }
 
+function isPharmacyAssignedSession() {
+  const activePharmacyId = String(sessionStorage.getItem('workingPharmacyId') || localStorage.getItem('workingPharmacyId') || '')
+  const assignment = readStoredValue('pharmacyAdminAssignment') || {}
+  const user = readStoredValue('pharmacyAdminUser') || {}
+  return Boolean(assignment?.isPharmacyAssigned || user?.isPharmacyAssigned || activePharmacyId)
+}
+
 export default function Medicines() {
   const { showToast } = useToast()
-  const [medicines, setMedicines] = useState([])
+  const [medicines, setMedicines] = useState(() => {
+    if (!isPharmacyAssignedSession()) return []
+    const cached = readLocalMedicines()
+    return Array.isArray(cached) ? cached : []
+  })
   const [categories, setCategories] = useState([])
   const [dosageForms, setDosageForms] = useState([])
   const [strengths, setStrengths] = useState([])
@@ -545,27 +556,22 @@ export default function Medicines() {
       setLoading(true)
     }
     try {
-      const activePharmacyId = String(sessionStorage.getItem('workingPharmacyId') || localStorage.getItem('workingPharmacyId') || '')
-      const assignment = readStoredValue('pharmacyAdminAssignment') || {}
-      const user = readStoredValue('pharmacyAdminUser') || {}
-      const isAssigned = Boolean(assignment?.isPharmacyAssigned || user?.isPharmacyAssigned || activePharmacyId)
-      if (!isAssigned) {
+      if (!isPharmacyAssignedSession()) {
         setMedicines([])
         setMetrics({ total: 0, active: 0, lowStock: 0, outStock: 0, categoriesCount: 0 })
         setLoading(false)
         return
       }
 
-      if (forceFresh) {
-        clearLocalMedicinesCache()
-        setMedicines([])
-      }
-
+      // Keep existing rows visible while refreshing so metrics and table don't flash 0/skeletons.
       const response = await (query
         ? searchMedicines({ search: query, q: query, category, dosageForm })
         : listMedicines({ search: query, q: query, category, dosageForm }))
       const list = normalizeList(response)
       if (Array.isArray(list)) {
+        if (forceFresh) {
+          clearLocalMedicinesCache()
+        }
         writeLocalMedicines(list)
         setMedicines(list)
       }

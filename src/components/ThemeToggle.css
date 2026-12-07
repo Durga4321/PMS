@@ -10,7 +10,7 @@
 [data-pms-theme] .pms-landing .pms-module-card,[data-pms-theme] .pms-landing .pms-role-grid article,[data-pms-theme] .pms-landing .pms-testimonial-grid article,[data-pms-theme] .auth-card { border-color:var(--pms-border); background:var(--pms-surface); }
 [data-pms-theme] .dashboard-hero-card { background:transparent!important; border-color:var(--pms-border)!important; box-shadow:none!important; }
 [data-pms-theme] .reference-stats-three .stat-card,
-[data-pms-theme] .branch-summary-4grid .stat-card-redesign { background:color-mix(in srgb,var(--pms-surface) 76%,var(--pms-accent) 24%)!important; border-color:var(--pms-border)!important; }
+[data-pms-theme] .branch-summary-4grid .stat-card-redesign { background:var(--pms-surface)!important; border-color:var(--pms-border)!important; box-shadow:0 4px 14px rgba(15,23,42,.05)!important; }
 [data-pms-theme] .reference-stats-three .stat-icon-wrap,
 [data-pms-theme] .branch-summary-4grid .stat-card-icon-wrap { background:color-mix(in srgb,var(--pms-accent) 18%,var(--pms-surface))!important; color:var(--pms-accent-strong)!important; }
 [data-pms-theme] .reference-stats-three .stat-card-link:hover,
