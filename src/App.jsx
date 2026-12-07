@@ -118,11 +118,11 @@ function App() {
             <Route path="/super-admin/change-password" element={<SuperAdminProfile initialTab="password" />} />
             <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
             <Route path="/admin/dashboard" element={<AdminDashboard />} />
-            <Route path="/admin/notifications" element={<AdminNotifications />} />
+            <Route path="/admin/notifications" element={<AdminPermissionRoute module="Notifications"><AdminNotifications /></AdminPermissionRoute>} />
             <Route path="/admin/users" element={<AdminPermissionRoute module="Users"><AdminUsers /></AdminPermissionRoute>} />
             <Route path="/admin/users/add" element={<AdminPermissionRoute module="Users"><AdminUsers initialAdd={true} /></AdminPermissionRoute>} />
-            <Route path="/admin/roles-permissions" element={<AdminRolesPermissions />} />
-            <Route path="/admin/roles" element={<AdminRolesPermissions />} />
+            <Route path="/admin/roles-permissions" element={<AdminPermissionRoute module="Roles & Permissions"><AdminRolesPermissions /></AdminPermissionRoute>} />
+            <Route path="/admin/roles" element={<AdminPermissionRoute module="Roles & Permissions"><AdminRolesPermissions /></AdminPermissionRoute>} />
             <Route path="/admin/medicines" element={<AdminPermissionRoute module="Medicines"><AdminMedicines /></AdminPermissionRoute>} />
             <Route path="/admin/pharmacies" element={<AdminPermissionRoute module="Pharmacies"><AdminPharmacies /></AdminPermissionRoute>} />
             <Route path="/admin/branches" element={<AdminPermissionRoute module="Branches"><AdminBranches /></AdminPermissionRoute>} />
