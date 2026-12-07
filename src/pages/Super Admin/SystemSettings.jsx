@@ -23,13 +23,21 @@ const initialSettings = {
   smsSenderId: '',
   smsApiKey: '',
   smsApiSecret: '',
-  paymentGateway: '',
-  paymentConfigurationName: '',
+  paymentGateway: 'Cashfree Payments',
+  paymentConfigurationName: 'Cashfree Gateway & Platform Bank',
   merchantId: '',
   publicKey: '',
   secretKey: '',
   paymentMode: 'Test',
   paymentApiKey: '',
+  cashfreeAppId: '',
+  cashfreeSecretKey: '',
+  cashfreeWebhookSecret: '',
+  platformBankName: 'HDFC Bank',
+  platformAccountHolder: 'Pharmacy Platform Super Admin',
+  platformAccountNumber: '',
+  platformIfsc: '',
+  platformUpiVpa: 'platform@cashfree',
 }
 
 function getStoredLocalSettings() {
@@ -196,7 +204,30 @@ function SystemSettings() {
             {tab === 'general' ? <div className="settings-form-grid">{field('App Name', 'appName', 'text', 'Enter application name')}{selectField('Timezone', 'timezone', ['Asia/Kolkata', 'UTC', 'America/New_York', 'Europe/London'])}{selectField('Currency', 'currency', ['INR', 'USD', 'EUR', 'GBP'])}{selectField('Status', 'status', ['Enabled', 'Disabled'])}{notesField}</div> : null}
             {tab === 'email' ? <div className="settings-form-grid">{field('Sender Name', 'senderName', 'text', 'Pharmacy System')}{field('From Email', 'senderEmail', 'email', 'notifications@example.com')}{field('SMTP Host', 'smtpHost', 'text', 'smtp.example.com')}{field('SMTP Port', 'smtpPort', 'number', '587')}{field('SMTP Username', 'smtpUsername', 'text', 'SMTP username')}{passwordField('SMTP Password', 'smtpPassword', 'SMTP password', showSmtpPassword, setShowSmtpPassword)}{selectField('Status', 'status', ['Enabled', 'Disabled'])}{notesField}</div> : null}
             {tab === 'sms' ? <div className="settings-form-grid">{field('Configuration Name', 'smsConfigurationName', 'text', 'SMS configuration')}{field('Provider', 'smsProvider', 'text', 'Provider name')}{field('Sender ID', 'smsSenderId', 'text', 'Sender ID')}{passwordField('API Key', 'smsApiKey', 'Enter API key', showSmsApiKey, setShowSmsApiKey)}{field('API Secret', 'smsApiSecret', 'password', 'Enter API secret')}{selectField('Status', 'status', ['Enabled', 'Disabled'])}{notesField}</div> : null}
-            {tab === 'payment' ? <div className="settings-form-grid">{field('Configuration Name', 'paymentConfigurationName', 'text', 'Payment configuration')}{field('Gateway Provider', 'paymentGateway', 'text', 'Gateway provider')}{field('Merchant ID', 'merchantId', 'text', 'Merchant ID')}{field('Public Key', 'publicKey', 'text', 'Public key')}{secretKeyField}{selectField('Mode', 'paymentMode', ['Test', 'Live'])}{selectField('Status', 'status', ['Enabled', 'Disabled'])}{notesField}</div> : null}
+            {tab === 'payment' ? (
+              <div className="settings-form-grid">
+                <div style={{ gridColumn: 'span 2', margin: '4px 0 8px', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px' }}>
+                  <strong style={{ fontSize: '14.5px', color: '#0f172a' }}>Cashfree Gateway Integration</strong>
+                </div>
+                {field('Configuration Name', 'paymentConfigurationName', 'text', 'Payment configuration')}
+                {field('Gateway Provider', 'paymentGateway', 'text', 'Cashfree Payments')}
+                {field('Cashfree App ID (Client ID)', 'cashfreeAppId', 'text', 'e.g. CF_APP_123456789')}
+                {secretKeyField}
+                {field('Webhook Secret', 'cashfreeWebhookSecret', 'text', 'Cashfree Webhook signing secret')}
+                {selectField('Mode', 'paymentMode', ['Test', 'Live'])}
+                {selectField('Status', 'status', ['Enabled', 'Disabled'])}
+
+                <div style={{ gridColumn: 'span 2', margin: '14px 0 8px', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px' }}>
+                  <strong style={{ fontSize: '14.5px', color: '#0f172a' }}>Platform Settlement Bank Details</strong>
+                </div>
+                {field('Account Holder Name', 'platformAccountHolder', 'text', 'Platform Super Admin')}
+                {field('Bank Name', 'platformBankName', 'text', 'e.g. HDFC Bank, SBI')}
+                {field('Account Number', 'platformAccountNumber', 'text', 'Enter Account Number')}
+                {field('IFSC Code', 'platformIfsc', 'text', 'e.g. HDFC0001234')}
+                {field('Settlement UPI VPA ID', 'platformUpiVpa', 'text', 'e.g. platform@cashfree')}
+                {notesField}
+              </div>
+            ) : null}
             {tab !== 'language' ? <div className="settings-actions">{feedback ? <span className="settings-feedback">{feedback}</span> : null}<button type="submit" disabled={saving}><SettingsIcon name="save" />{saving ? 'Saving...' : 'Save Config'}</button></div> : null}
           </>}
         </form>

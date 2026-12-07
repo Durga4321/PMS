@@ -2,7 +2,16 @@ import { useEffect, useState } from 'react'
 import { authTokenFor, notificationApis, normalizeRole, getSignedInRole } from '../config/api.js'
 import { notificationBody } from '../components/notificationModel.js'
 
-const CACHE_TTL_MS = 20000 // 20 seconds cache TTL
+const CACHE_TTL_MS = 60000 // 60 seconds cache TTL
+
+function isRoleActiveForCurrentRoute(role) {
+  if (typeof window === 'undefined' || !window.location || !window.location.pathname) return true
+  const pathname = (window.location.pathname || '').toLowerCase()
+  if (pathname.startsWith('/super-admin')) return role === 'superAdmin'
+  if (pathname.startsWith('/admin')) return role === 'pharmacyAdmin'
+  if (pathname.startsWith('/pharmacist')) return role === 'pharmacist'
+  return true
+}
 
 const stores = {
   pharmacyAdmin: { count: 0, lastFetched: 0, inFlight: null, token: null },
@@ -72,22 +81,15 @@ export async function fetchNotificationCount(role, { force = false, signal } = {
   const store = stores[targetRole]
   if (!store || !notificationApis[targetRole]) return 0
 
-  // 1. Check Authentication: wait until authentication is available before fetching
+  // 1. Only fetch for the role matching the active portal route
+  if (!isRoleActiveForCurrentRoute(targetRole)) {
+    return store.count
+  }
+
+  // 2. Check Authentication: only fetch if token is present
   const token = authTokenFor('', targetRole)
   if (!token) {
     if (store.count !== 0 || store.token !== null) {
-      store.count = 0
-      store.lastFetched = 0
-      store.token = null
-      notify(targetRole)
-    }
-    return 0
-  }
-
-  // 2. Active Session Match: ensure role request matches active signed-in session
-  const activeRole = getSignedInRole()
-  if (activeRole && activeRole !== targetRole) {
-    if (store.count !== 0) {
       store.count = 0
       store.lastFetched = 0
       store.token = null
@@ -114,11 +116,11 @@ export async function fetchNotificationCount(role, { force = false, signal } = {
     return store.inFlight
   }
 
-  // 6. Fire single deduplicated request via authenticated API client
+  // 6. Fire single deduplicated request
   const capturedToken = token
   const requestPromise = (async () => {
     try {
-      const response = await notificationApis[targetRole].unreadCount(signal ? { signal } : {})
+      const response = await notificationApis[targetRole].unreadCount({ force, ...(signal ? { signal } : {}) })
 
       // If token changed while request was in-flight, discard stale result
       if (authTokenFor('', targetRole) !== capturedToken) {

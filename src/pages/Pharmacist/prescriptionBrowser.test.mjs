@@ -58,7 +58,7 @@ test('browser: camera, draft recovery, medicine entry, bill and payment', { skip
         sessionStorage.setItem('__rxCalls', JSON.stringify(window.__rxCalls))
         let data = { unreadCount: 0, items: [] }
         if (address.pathname.endsWith('/prescriptions/manual')) {
-          if (payload.medicines.some((medicine) => ['morning', 'afternoon', 'evening'].some((key) => typeof medicine[key] !== 'boolean'))) return new Response(JSON.stringify({ message: 'The JSON value could not be converted to System.Boolean.' }), { status: 400, headers: { 'Content-Type': 'application/json' } })
+          if (payload.medicines.some((medicine) => ['morning', 'afternoon', 'evening'].some((key) => typeof medicine[key] !== 'number' || !Number.isInteger(medicine[key])))) return new Response(JSON.stringify({ message: 'The JSON value could not be converted to System.Int32.' }), { status: 400, headers: { 'Content-Type': 'application/json' } })
           data = { prescriptionId: 'rx-demo-1' }
         }
         if (address.pathname.endsWith('/generate-bill')) {

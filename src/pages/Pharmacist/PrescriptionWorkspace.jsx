@@ -63,9 +63,10 @@ export async function fetchAvailableMedicines() {
     for (let page = 2; hasMore; page++) {
       const next = await getDispensingMedicines({ ...(branchId ? { branchId } : {}), page, pageSize: 100 })
       const data = next?.data ?? next
-      if (!Array.isArray(data?.items) || !data.items.length) break
-      rawList.push(...data.items)
-      hasMore = data.hasMore
+      const nextItems = data?.items || data?.medicines || []
+      if (!Array.isArray(nextItems) || !nextItems.length) break
+      rawList.push(...nextItems)
+      hasMore = data?.hasMore
     }
   }
 
@@ -204,6 +205,8 @@ export default function PrescriptionWorkspace() {
   }
 
   function selectMedicineOption(rowKey, medicine) {
+    const rawId = Number(medicine.medicineId)
+    const medId = Number.isInteger(rawId) && rawId > 0 ? rawId : null
     change((current) => ({
       ...current,
       medicines: current.medicines.map((item) => {
@@ -215,7 +218,7 @@ export default function PrescriptionWorkspace() {
         if (medicine.unitPrice !== '' && medicine.unitPrice != null) {
           updated = updateMedicine(updated, 'unitPrice', String(medicine.unitPrice))
         }
-        return { ...updated, medicineId: medicine.medicineId ?? null }
+        return { ...updated, medicineId: medId }
       })
     }))
     setActiveAutocompleteRow(null)
@@ -235,7 +238,11 @@ export default function PrescriptionWorkspace() {
             String(m.strength || m.power || '').trim().toLowerCase() === strengthVal.trim().toLowerCase()
           )
           if (match) {
-            updated.medicineId = match.medicineId ?? null
+            const rawMedId = match.medicineId
+            const medId = rawMedId != null && Number.isInteger(Number(rawMedId)) && Number(rawMedId) > 0
+              ? Number(rawMedId)
+              : null
+            updated = updateMedicine(updated, 'medicineId', medId)
             const price = match.sellingPrice || match.unitPrice || match.price || match.costPrice
             if (price != null && price !== '') {
               updated = updateMedicine(updated, 'unitPrice', String(price))
@@ -277,16 +284,16 @@ export default function PrescriptionWorkspace() {
       const mappedMeds = rawMeds.length > 0
         ? rawMeds.map((m) => ({
           ...newMedicine(),
-          medicineId: m.medicineId ?? null,
+          medicineId: m.medicineId != null && Number.isInteger(Number(m.medicineId)) && Number(m.medicineId) > 0 ? Number(m.medicineId) : null,
           instructions: m.instructions || '',
           medicineName: m.medicineName || m.name || m.medicine?.name || '',
           strength: m.strength || '',
-          quantity: String(m.remainingQuantity ?? m.quantity ?? m.prescribedQuantity ?? ''),
-          unitPrice: String(m.unitPrice ?? m.price ?? ''),
+          quantity: m.remainingQuantity != null ? String(m.remainingQuantity) : (m.quantity != null ? String(m.quantity) : (m.prescribedQuantity != null ? String(m.prescribedQuantity) : '')),
+          unitPrice: m.unitPrice != null ? String(m.unitPrice) : (m.price != null ? String(m.price) : ''),
           days: String(m.durationDays ?? m.days ?? '1'),
-          morning: String(m.morning || ''),
-          afternoon: String(m.afternoon || ''),
-          evening: String(m.evening || ''),
+          morning: m.morning != null ? String(m.morning) : '',
+          afternoon: m.afternoon != null ? String(m.afternoon) : '',
+          evening: m.evening != null ? String(m.evening) : '',
         }))
         : [newMedicine()]
 
@@ -306,7 +313,6 @@ export default function PrescriptionWorkspace() {
           listMedicineStrengths(),
         ])
         if (!active) return
-
         if (requestedRxId) {
           let rxDetail = null
           try {
@@ -417,18 +423,16 @@ export default function PrescriptionWorkspace() {
     setError('')
     try {
       const current = latest.current
-      const payload = dispensingDraftPayload(current, { availableMeds })
+      const payload = dispensingDraftPayload(current, { patientOnly: !medicinesStep, availableMeds })
       let draftId = current.draftId
       if (draftId) {
         await updateDispensingDraft(draftId, payload)
       } else {
         const created = await createDispensingDraft(payload)
-        const id = created?.draftId || created?.id || created?.data?.draftId || created?.data?.id
+        const id = created?.data?.draftId ?? created?.draftId ?? created?.data?.id ?? created?.id
         if (!id) throw new Error('Server did not return a draft ID.')
-        if (id) {
-          draftId = String(id)
-          change((prev) => ({ ...prev, draftId }))
-        }
+        draftId = String(id)
+        change((prev) => ({ ...prev, draftId }))
       }
       if (draftId && current.photo instanceof File) {
         try {
@@ -472,7 +476,15 @@ export default function PrescriptionWorkspace() {
         }
         const submitted = await submitDispensingDraft(draftId)
         const prescription = savedRecord(submitted, 'prescription')
-        current = { ...current, prescriptionId: prescription.id }
+        const subData = submitted?.data ?? submitted
+        const bId = subData?.billId ?? subData?.bill?.id
+        const bAmt = subData?.billAmount ?? subData?.totalAmount ?? subData?.bill?.totalAmount
+        current = {
+          ...current,
+          prescriptionId: prescription.id,
+          ...(bId ? { billId: String(bId) } : {}),
+          ...(bAmt != null && Number.isFinite(Number(bAmt)) ? { billAmount: Number(bAmt) } : {}),
+        }
         change(current)
       }
 
@@ -612,7 +624,7 @@ export default function PrescriptionWorkspace() {
         await updateDispensingDraft(latest.current.draftId, payload)
       } else {
         const created = await createDispensingDraft(payload)
-        const id = created?.draftId || created?.id || created?.data?.draftId || created?.data?.id
+        const id = created?.data?.draftId ?? created?.draftId ?? created?.data?.id ?? created?.id
         if (!id) throw new Error('Server did not return a draft ID.')
         change((prev) => ({ ...prev, draftId: String(id) }))
       }
@@ -802,11 +814,17 @@ export default function PrescriptionWorkspace() {
                           let matchedStrength = null
                           let matchedId = null
                           if (Array.isArray(availableMeds) && availableMeds.length > 0) {
-                            const match = availableMeds.find((m) => String(m.name || m.medicineName || '').trim().toLowerCase() === val.trim().toLowerCase())
-                            if (match) {
-                              matchedId = match.medicineId ?? null
-                              matchedPrice = match.sellingPrice || match.unitPrice || match.price || match.costPrice
-                              matchedStrength = match.strength || match.power || match.dosageForm
+                            const nameMatches = availableMeds.filter((m) => String(m.name || m.medicineName || '').trim().toLowerCase() === val.trim().toLowerCase())
+                            const rowStrength = String(row.strength || '').trim().toLowerCase()
+                            const exact = (rowStrength && nameMatches.find((m) => String(m.strength || m.power || m.dosageForm || '').trim().toLowerCase() === rowStrength))
+                              || (nameMatches.length === 1 ? nameMatches[0] : null)
+                            if (exact) {
+                              const rawMedId = exact.medicineId
+                              matchedId = rawMedId != null && Number.isInteger(Number(rawMedId)) && Number(rawMedId) > 0
+                                ? Number(rawMedId)
+                                : null
+                              matchedPrice = exact.sellingPrice || exact.unitPrice || exact.price || exact.costPrice
+                              matchedStrength = exact.strength || exact.power || exact.dosageForm
                             }
                           }
                           change((current) => ({
@@ -983,9 +1001,9 @@ export default function PrescriptionWorkspace() {
                   <input
                     aria-label={`${field} ${index + 1}`}
                     type="number"
-                    required={['days', 'quantity', 'unitPrice'].includes(field)}
+                    required={['days', 'quantity'].includes(field)}
                     min={field === 'days' || field === 'quantity' ? 1 : 0}
-                    step={field === 'days' || field === 'quantity' ? 1 : .01}
+                    step={field === 'unitPrice' ? .01 : 1}
                     placeholder="0"
                     value={row[field]}
                     onChange={(event) => {
