@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useState } from 'react'
 import UserProfileMenu from '../../components/UserProfileMenu'
 import ThemeToggle from '../../components/ThemeToggle'
 import NotificationBell from '../../components/NotificationBell'
+import TopbarNavSearch from '../../components/TopbarNavSearch'
 import PharmacistSidebar from './PharmacistSidebar'
 import { pharmacistNavigation } from './pharmacistNavigation'
 import '../Admin/AdminSidebar.css'
@@ -16,27 +16,7 @@ function Icon({ children }) {
 }
 
 function PharmacistLayout({ activeLabel, title, subtitle, headerAction, children }) {
-  const navigate = useNavigate()
   const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
-  const [showResults, setShowResults] = useState(false)
-
-  const results = useMemo(() => {
-    const value = query.trim().toLowerCase()
-    if (!value) return pharmacistNavigation
-    return pharmacistNavigation.filter((item) => item.label.toLowerCase().includes(value))
-  }, [query])
-
-  function goTo(path) {
-    setQuery('')
-    setShowResults(false)
-    navigate(path)
-  }
-
-  function submitSearch(event) {
-    event.preventDefault()
-    if (results[0]) goTo(results[0].path)
-  }
 
   function handleMenuToggle() {
     if (window.innerWidth <= 1024) {
@@ -57,31 +37,11 @@ function PharmacistLayout({ activeLabel, title, subtitle, headerAction, children
             <Icon><path d="M4 6h16M4 12h16M4 18h16" /></Icon>
           </button>
           
-          <form
-            className="branch-admin-top-search"
-            onSubmit={submitSearch}
-            onBlur={() => window.setTimeout(() => setShowResults(false), 120)}
-          >
-            <Icon><circle cx="11" cy="11" r="6" /><path d="m16 16 4 4" /></Icon>
-            <input
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value)
-                setShowResults(true)
-              }}
-              onFocus={() => setShowResults(true)}
-              placeholder="Search dashboard, pending, dispensing, bills..."
-            />
-            {showResults ? (
-              <div className="branch-admin-search-results">
-                {results.length ? results.slice(0, 7).map((item) => (
-                  <button type="button" key={item.path} onMouseDown={(event) => event.preventDefault()} onClick={() => goTo(item.path)}>
-                    {item.label}
-                  </button>
-                )) : <span>No matching module</span>}
-              </div>
-            ) : null}
-          </form>
+          <TopbarNavSearch
+            items={pharmacistNavigation}
+            activeLabel={activeLabel}
+            placeholder="Search dashboard, pending, dispensing, reports..."
+          />
 
           <div className="header-right-actions">
             <ThemeToggle />

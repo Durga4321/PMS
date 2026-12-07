@@ -22,8 +22,10 @@
 
 .sub-plans-content {
   width: 100%;
-  max-width: 100%;
-  margin: 0;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 0 28px 48px;
+  box-sizing: border-box;
 }
 
 /* Header - Matches Admin Management, Reports, Notifications heading size & geometry */

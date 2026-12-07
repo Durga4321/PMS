@@ -4429,6 +4429,8 @@ export const getSuperAdminRevenueReport = async (params = {}, options = {}) => {
   const unwrapRecords = (res) => {
     if (!res) return []
     if (Array.isArray(res)) return res
+    if (Array.isArray(res.pharmacyRevenue)) return res.pharmacyRevenue
+    if (Array.isArray(res.data?.pharmacyRevenue)) return res.data.pharmacyRevenue
     if (Array.isArray(res.data)) return res.data
     if (Array.isArray(res.items)) return res.items
     if (Array.isArray(res.records)) return res.records
@@ -4440,7 +4442,8 @@ export const getSuperAdminRevenueReport = async (params = {}, options = {}) => {
   }
 
   const records = unwrapRecords(response)
-  return { success: true, data: records, items: records }
+  const summary = response?.summary ?? response?.data?.summary ?? null
+  return { success: true, data: records, items: records, summary }
 }
 
 export const exportSuperAdminRevenueExcel = async (paramsOrRecords = {}) => {

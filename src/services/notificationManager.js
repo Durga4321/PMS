@@ -168,11 +168,11 @@ export function subscribeNotificationCount(role, callback) {
 }
 
 export function useNotificationCount(role) {
-  const targetRole = normalizeRole(role) || getActiveAuthRole()
+  const targetRole = normalizeRole(role) || getSignedInRole()
   const [count, setCount] = useState(() => getNotificationCount(targetRole))
 
   useEffect(() => {
-    const activeTarget = normalizeRole(role) || getActiveAuthRole()
+    const activeTarget = normalizeRole(role) || getSignedInRole()
     if (!activeTarget) {
       setCount(0)
       return
@@ -197,7 +197,7 @@ export function useNotificationCount(role) {
     if (typeof window !== 'undefined') {
       pollTimer = window.setInterval(() => {
         if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-        const currentActive = normalizeRole(role) || getActiveAuthRole()
+        const currentActive = normalizeRole(role) || getSignedInRole()
         if (currentActive && authTokenFor('', currentActive)) {
           fetchNotificationCount(currentActive)
         }
@@ -219,7 +219,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
   window.addEventListener('pms:notifications-updated', (event) => {
     const rawRole = event.detail?.role
     const unread = event.detail?.unreadCount
-    const role = normalizeRole(rawRole) || getActiveAuthRole()
+    const role = normalizeRole(rawRole) || getSignedInRole()
     if (role && stores[role]) {
       if (typeof unread === 'number' && Number.isFinite(unread)) {
         setNotificationCount(role, unread)
@@ -236,7 +236,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
 
   window.addEventListener('pms:auth-logout', handleAuthReset)
   window.addEventListener('pms:auth-login', () => {
-    const activeRole = getActiveAuthRole()
+    const activeRole = getSignedInRole()
     for (const r of ['pharmacyAdmin', 'pharmacist', 'superAdmin']) {
       if (r !== activeRole) {
         clearNotificationCount(r)
@@ -248,7 +248,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
   })
   window.addEventListener('storage', (e) => {
     if (!e || (e.key && /token|auth|user/i.test(e.key))) {
-      const activeRole = getActiveAuthRole()
+      const activeRole = getSignedInRole()
       for (const r of ['pharmacyAdmin', 'pharmacist', 'superAdmin']) {
         if (!authTokenFor('', r) || (activeRole && r !== activeRole)) {
           clearNotificationCount(r)
@@ -259,5 +259,22 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
       }
     }
   })
+
+  // Subtle revalidation when window regains focus or tab becomes visible
+  const handleVisibility = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+    const activeRole = getSignedInRole()
+    if (activeRole) {
+      const store = stores[activeRole]
+      if (store && authTokenFor('', activeRole) && Date.now() - store.lastFetched >= CACHE_TTL_MS) {
+        fetchNotificationCount(activeRole)
+      }
+    }
+  }
+
+  window.addEventListener('focus', handleVisibility)
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', handleVisibility)
+  }
 }
 
