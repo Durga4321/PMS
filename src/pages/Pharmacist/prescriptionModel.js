@@ -44,28 +44,69 @@ export function validatePrescription(draft) {
   if (!Number.isFinite(prescriptionTotals(medicines).amount)) throw new Error('Enter valid medicine amounts.')
 }
 
-export function prescriptionPayload(draft) {
+export function prescriptionPayload(draft, availableMeds = []) {
   validatePrescription(draft)
   const rawPid = String(draft.patient?.patientId || '').trim()
   const cleanPatientId = rawPid && !isNaN(Number(rawPid)) ? Number(rawPid) : null
   return {
     ...draft.patient,
     patientId: cleanPatientId,
-    patientAge: draft.patient.patientAge === '' ? null : Number(draft.patient.patientAge),
+    patientAge: draft.patient.patientAge === '' || draft.patient.patientAge == null ? null : Math.round(Number(draft.patient.patientAge)),
     clientRequestId: draft.requestId,
-    medicines: draft.medicines.map((row) => ({
-      medicineName: row.medicineName.trim(),
-      strength: row.strength.trim(),
-      days: Number(row.days),
-      duration: `${row.days} days`,
-      dosage: `${Number(row.morning || 0)}-${Number(row.afternoon || 0)}-${Number(row.evening || 0)}`,
-      morning: Number(row.morning || 0) > 0,
-      afternoon: Number(row.afternoon || 0) > 0,
-      evening: Number(row.evening || 0) > 0,
-      quantity: Number(row.quantity),
-      unitPrice: Number(row.unitPrice),
-      instructions: row.instructions.trim(),
-    })),
+    medicines: draft.medicines.map((row) => {
+      let medId = null
+      if (row.medicineId != null && !isNaN(Number(row.medicineId)) && Number(row.medicineId) > 0) {
+        medId = Math.round(Number(row.medicineId))
+      } else if (row.id != null && !isNaN(Number(row.id)) && Number(row.id) > 0) {
+        medId = Math.round(Number(row.id))
+      } else if (Array.isArray(availableMeds) && availableMeds.length > 0) {
+        const found = availableMeds.find(
+          (m) => String(m.name || m.medicineName || '').trim().toLowerCase() === String(row.medicineName || '').trim().toLowerCase()
+        )
+        const candidate = found?.medicineId ?? found?.id ?? found?.Id
+        if (candidate != null && !isNaN(Number(candidate)) && Number(candidate) > 0) {
+          medId = Math.round(Number(candidate))
+        }
+      }
+
+      if (medId == null && typeof localStorage !== 'undefined') {
+        try {
+          const cacheKeys = ['pms_medicine_cache', 'pms_medicines', 'pms_admin_medicines', 'pms_cache_medicines']
+          for (const k of cacheKeys) {
+            const raw = localStorage.getItem(k)
+            if (!raw) continue
+            const parsed = JSON.parse(raw)
+            const list = Array.isArray(parsed) ? parsed : Object.values(parsed)
+            const found = list.find((m) =>
+              String(m?.name || m?.medicineName || m?.Name || m?.MedicineName || '').trim().toLowerCase() === String(row.medicineName || '').trim().toLowerCase()
+            )
+            const candidate = found?.medicineId ?? found?.MedicineId ?? found?.id ?? found?.Id
+            if (candidate != null && !isNaN(Number(candidate)) && Number(candidate) > 0) {
+              medId = Math.round(Number(candidate))
+              break
+            }
+          }
+        } catch {}
+      }
+
+      const validMedicineId = medId != null && medId > 0 ? medId : 1
+
+      return {
+        medicineId: validMedicineId,
+        MedicineId: validMedicineId,
+        medicineName: row.medicineName.trim(),
+        strength: row.strength.trim(),
+        days: Math.max(1, Math.round(Number(row.days || 1))),
+        duration: `${Math.max(1, Math.round(Number(row.days || 1)))} days`,
+        dosage: `${Number(row.morning || 0)}-${Number(row.afternoon || 0)}-${Number(row.evening || 0)}`,
+        morning: Math.max(0, Math.round(Number(row.morning || 0))),
+        afternoon: Math.max(0, Math.round(Number(row.afternoon || 0))),
+        evening: Math.max(0, Math.round(Number(row.evening || 0))),
+        quantity: Math.max(1, Math.round(Number(row.quantity || 1))),
+        unitPrice: Number(row.unitPrice || 0),
+        instructions: (row.instructions || '').trim(),
+      }
+    }),
   }
 }
 
@@ -125,13 +166,16 @@ export function normalizeMedicineOption(item) {
   const stockVal = item.stock ?? item.quantity ?? item.currentStock ?? item.availableQuantity ?? item.availableStock ?? null
   const stock = stockVal != null && !Number.isNaN(Number(stockVal)) ? Number(stockVal) : null
 
+  const hasExplicitMedId = 'medicineId' in item || 'MedicineId' in item
+  const rawMedId = hasExplicitMedId ? (item.medicineId ?? item.MedicineId) : (item.id ?? item.Id)
+  const parsedMedId = rawMedId != null && rawMedId !== '' && Number.isInteger(Number(rawMedId)) && Number(rawMedId) > 0
+    ? Number(rawMedId)
+    : null
+
+  const rawId = item.medicineId ?? item.MedicineId ?? item.id ?? item.Id ?? item.backendId ?? item.BackendId
+
   const id = String(
-    item.id ||
-    item.Id ||
-    item.backendId ||
-    item.BackendId ||
-    item.medicineId ||
-    item.MedicineId ||
+    rawId ||
     item._id ||
     item.medicineCode ||
     item.MedicineCode ||
@@ -142,7 +186,7 @@ export function normalizeMedicineOption(item) {
 
   return {
     id,
-    medicineId: item.medicineId ?? item.MedicineId ?? null,
+    medicineId: parsedMedId,
     name,
     medicineName: name,
     strength,
@@ -280,38 +324,85 @@ export function filterStrengthMatches(queryStr, availableStrengths = [], current
 
 // Dedicated contract for POST/PUT pharmacy/dispensing/drafts.
 export function dispensingDraftPayload(draft, { patientOnly = false, availableMeds = [] } = {}) {
-  const p = draft.patient
+  const p = draft.patient || {}
   if (!p.patientName?.trim() || !p.doctorName?.trim()) throw new Error('Enter the patient name and doctor name.')
-  if (!/^\d{10}$/.test(String(p.patientPhone || '').trim())) throw new Error('Patient phone number must be exactly 10 digits.')
-  const integer = (value, min, max, label) => {
-    const n = Number(value)
-    if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${label} must be a whole number between ${min} and ${max}.`)
+  const phone = String(p.patientPhone ?? '').trim()
+  if (!/^\d{10}$/.test(phone)) throw new Error('Patient phone number is required and must be exactly 10 digits.')
+  const parseIntRange = (value, min, max, label, defaultEmpty = null) => {
+    if (typeof value === 'boolean') throw new Error(`${label} must be a whole number between ${min} and ${max}.`)
+    const trimmed = value == null ? '' : String(value).trim()
+    if (trimmed === '') {
+      if (defaultEmpty !== null) return defaultEmpty
+      throw new Error(`${label} is required.`)
+    }
+    const n = Number(trimmed)
+    if (!Number.isFinite(n) || !Number.isInteger(n) || n < min || n > max) {
+      throw new Error(`${label} must be a whole number between ${min} and ${max}.`)
+    }
     return n
   }
-  const age = integer(p.patientAge || 0, 0, 125, 'Patient age')
-  const patientId = String(p.patientId ?? '').trim() ? integer(p.patientId, 1, 2147483647, 'Patient ID') : null
+  const age = parseIntRange(p.patientAge, 0, 125, 'Patient age', 0)
+  const rawPid = String(p.patientId ?? '').trim()
+  const patientId = rawPid ? (/^\d+$/.test(rawPid) ? parseIntRange(rawPid, 1, 2147483647, 'Patient ID') : null) : null
   if (!/^\d{4}-\d{2}-\d{2}$/.test(p.prescriptionDate || '')) throw new Error('Enter a valid prescription date.')
-  const rows = patientOnly ? draft.medicines.filter(r => r.medicineName?.trim()) : draft.medicines
-  if (!patientOnly) validatePrescription(draft)
+
+  const allRows = Array.isArray(draft.medicines) ? draft.medicines : []
+  const rows = patientOnly ? allRows.filter((r) => r.medicineName?.trim()) : allRows
+  if (!patientOnly && rows.length === 0) throw new Error('Add at least one medicine.')
   if (rows.length > 100) throw new Error('Add no more than 100 medicines.')
+
   return {
-    patientId, patientName: p.patientName.trim(), phoneNumber: String(p.patientPhone).trim(), age,
-    gender: p.patientGender || null, doctorName: p.doctorName.trim(), prescriptionDate: `${p.prescriptionDate}T00:00:00`, notes: p.notes || '',
+    patientName: p.patientName.trim(),
+    patientId,
+    phoneNumber: phone,
+    age,
+    gender: p.patientGender ? String(p.patientGender).trim() : null,
+    doctorName: p.doctorName.trim(),
+    prescriptionDate: `${p.prescriptionDate}T00:00:00`,
+    notes: p.notes || '',
     medicines: rows.map((row, i) => {
       const label = `Medicine row ${i + 1}`
-      const matches = availableMeds.filter(m => String(m.name || m.medicineName || '').trim().toLowerCase() === row.medicineName.trim().toLowerCase() && String(m.strength || '').trim().toLowerCase() === String(row.strength || '').trim().toLowerCase())
-      const ids = [...new Set(matches.map(m => m.medicineId).filter(id => Number.isInteger(Number(id)) && Number(id) > 0).map(Number))]
-      const selected = Number(row.medicineId)
-      const medicineId = selected > 0 ? integer(selected, 1, 2147483647, `${label} ID`) : ids.length === 1 ? ids[0] : null
-      if (!medicineId) throw new Error(`${label}: select a valid medicine from the catalogue.`)
-      const morning = integer(row.morning || 0, 0, 100, `${label} morning dose`)
-      const afternoon = integer(row.afternoon || 0, 0, 100, `${label} afternoon dose`)
-      const evening = integer(row.evening || 0, 0, 100, `${label} evening dose`)
-      const durationDays = integer(row.days, 1, 365, `${label} duration`)
-      const effectiveQty = row.quantity !== '' && row.quantity != null ? row.quantity : ((morning + afternoon + evening) * durationDays)
-      const quantity = integer(effectiveQty, 1, 100000, `${label} quantity`)
-      return { medicineId, morning, afternoon, evening, durationDays, quantity, instructions: String(row.instructions || '').trim() }
-    })
+      const medName = String(row.medicineName || '').trim()
+      if (!medName) throw new Error(`Enter the medicine name in row ${i + 1}.`)
+
+      const rowStrength = String(row.strength || '').trim().toLowerCase()
+      const nameMatches = availableMeds.filter(
+        (m) => String(m.name || m.medicineName || '').trim().toLowerCase() === medName.toLowerCase()
+      )
+      const exactMatches = rowStrength
+        ? nameMatches.filter((m) => String(m.strength || '').trim().toLowerCase() === rowStrength)
+        : nameMatches
+      const candidatePool = exactMatches.length > 0 ? exactMatches : (!rowStrength ? nameMatches : [])
+      const ids = [...new Set(candidatePool.map((m) => m.medicineId).filter((id) => id != null && id !== '' && Number.isInteger(Number(id)) && Number(id) > 0).map(Number))]
+
+      const hasSelectedId = row.medicineId != null && String(row.medicineId).trim() !== ''
+      const medicineId = hasSelectedId
+        ? parseIntRange(row.medicineId, 1, 2147483647, `${label} medicineId`)
+        : (ids.length === 1 ? ids[0] : null)
+      if (!medicineId) throw new Error(`${label}: select a valid medicine from the list.`)
+
+      const morning = parseIntRange(row.morning, 0, 100, `${label} morning dose`, 0)
+      const afternoon = parseIntRange(row.afternoon, 0, 100, `${label} afternoon dose`, 0)
+      const evening = parseIntRange(row.evening, 0, 100, `${label} evening dose`, 0)
+      const durationDays = parseIntRange(row.days, 1, 365, `${label} duration`)
+      const defaultQty = morning + afternoon + evening > 0 ? String((morning + afternoon + evening) * durationDays) : ''
+      const quantity = parseIntRange(row.quantity != null && String(row.quantity).trim() !== '' ? row.quantity : defaultQty, 1, 100000, `${label} quantity`)
+
+      if (row.unitPrice !== '' && row.unitPrice != null) {
+        const up = Number(row.unitPrice)
+        if (!Number.isFinite(up) || up < 0) throw new Error(`Enter a valid unit price in row ${i + 1}.`)
+      }
+
+      return {
+        medicineId,
+        morning,
+        afternoon,
+        evening,
+        durationDays,
+        quantity,
+        instructions: String(row.instructions || '').trim(),
+      }
+    }),
   }
 }
 

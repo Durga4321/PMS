@@ -70,7 +70,7 @@ function PharmacistLayout({ activeLabel, title, subtitle, headerAction, children
                 setShowResults(true)
               }}
               onFocus={() => setShowResults(true)}
-              placeholder="Search dashboard, pending, dispensing, reports..."
+              placeholder="Search dashboard, pending, dispensing, bills..."
             />
             {showResults ? (
               <div className="branch-admin-search-results">

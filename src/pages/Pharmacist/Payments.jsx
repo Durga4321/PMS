@@ -1031,7 +1031,7 @@ export default function PharmacistPayments() {
                     <table className="pm-table">
                       <thead>
                         <tr>
-                          <th>Payment ID</th>
+                          <th>Bill ID</th>
                           <th>Payment Mode</th>
                           <th>Paid Amount</th>
                           <th>Refunded</th>
@@ -1043,11 +1043,12 @@ export default function PharmacistPayments() {
                       <tbody>
                         {historyItems.length > 0 ? (
                           historyItems.map((item, idx) => {
-                            const pId = item.paymentId || item.id || idx + 1
+                            const rowKey = item.paymentId || item.id || `${activeBillId}-${idx}`
+                            const displayBillId = item.billId ?? item.billNumber ?? billStatus?.billNumber ?? billStatus?.billId ?? activeBillId
                             const pStatus = String(item.status || 'Success').toLowerCase()
                             return (
-                              <tr key={pId}>
-                                <td>#{pId}</td>
+                              <tr key={rowKey}>
+                                <td>{displayBillId != null && displayBillId !== '' ? `#${displayBillId}` : '—'}</td>
                                 <td>
                                   <strong>{item.paymentMode || item.mode || 'Cash'}</strong>
                                 </td>
