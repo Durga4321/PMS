@@ -14,6 +14,5 @@ export const pharmacistNavigation = [
   item('Medicines', '/pharmacist/medicines', 'medicines', 'emerald'),
   item('Bills & Payments', '/pharmacist/bills', 'receipt', 'amber'),
   item('Returns', '/pharmacist/returns', 'rotateCcw', 'cyan'),
-  item('Reports', '/pharmacist/reports', 'barChart3', 'purple'),
   item('Notifications', '/pharmacist/notifications', 'notifications', 'rose'),
 ]

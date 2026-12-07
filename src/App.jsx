@@ -40,7 +40,6 @@ import PharmacistMedicines from './pages/Pharmacist/Medicines'
 import PharmacistBills from './pages/Pharmacist/Bills'
 import PharmacistPayments from './pages/Pharmacist/Payments'
 import PharmacistReturns from './pages/Pharmacist/Returns'
-import PharmacistReports from './pages/Pharmacist/Reports'
 import PharmacistNotifications from './pages/Pharmacist/Notifications'
 import ToastProvider from './components/ToastProvider'
 import FormValidationGuard from './components/FormValidationGuard'
@@ -132,7 +131,7 @@ function App() {
             <Route path="/pharmacist/bills" element={<PharmacistBills />} />
             <Route path="/pharmacist/payments" element={<Navigate to="/pharmacist/bills" replace />} />
             <Route path="/pharmacist/returns" element={<PharmacistReturns />} />
-            <Route path="/pharmacist/reports" element={<PharmacistReports />} />
+            <Route path="/pharmacist/reports" element={<Navigate to="/pharmacist/dashboard" replace />} />
             <Route path="/pharmacist/profile" element={<SuperAdminProfile initialTab="profile" roleType="pharmacist" />} />
             <Route path="/pharmacist/change-password" element={<SuperAdminProfile initialTab="password" roleType="pharmacist" />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />

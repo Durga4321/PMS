@@ -22,29 +22,32 @@ test('totals use line amounts rounded to currency precision', () => {
   assert.deepEqual(prescriptionTotals([{ quantity: '3', unitPrice: '.10' }, { quantity: '2', unitPrice: '.20' }]), { quantity: 5, amount: .70, lines: [.30, .40] })
 })
 
-test('manual prescription payload preserves patient details and all three dose times', () => {
+test('manual prescription payload preserves patient details, valid medicineId, and all three dose times', () => {
   const draft = validDraft()
+  draft.medicines[0].medicineId = 5
   const payload = prescriptionPayload(draft)
   assert.equal(payload.patientName, 'Example Patient')
+  assert.equal(payload.medicines[0].medicineId, 5)
+  assert.equal(payload.medicines[0].MedicineId, 5)
   assert.equal(payload.medicines[0].dosage, '1-0-1')
-  assert.equal(payload.medicines[0].morning, true)
-  assert.equal(payload.medicines[0].afternoon, false)
-  assert.equal(payload.medicines[0].evening, true)
+  assert.equal(payload.medicines[0].morning, 1)
+  assert.equal(payload.medicines[0].afternoon, 0)
+  assert.equal(payload.medicines[0].evening, 1)
   assert.equal(payload.medicines[0].days, 5)
   assert.equal(payload.medicines[0].quantity, 10)
   assert.equal(payload.photo, undefined)
   assert.equal(payload.prescriptionDate.length, 10)
 })
 
-test('API schedule flags are booleans while fractional and multiple doses remain in dosage', () => {
+test('API schedule dose units are integers while dosage string retains exact format', () => {
   const draft = validDraft()
-  draft.medicines[0] = { ...draft.medicines[0], morning: '.5', afternoon: '', evening: '2' }
+  draft.medicines[0] = { ...draft.medicines[0], morning: '1', afternoon: '', evening: '2' }
   const medicine = JSON.parse(JSON.stringify(prescriptionPayload(draft))).medicines[0]
-  assert.equal(medicine.morning, true)
-  assert.equal(medicine.afternoon, false)
-  assert.equal(medicine.evening, true)
-  assert.equal(medicine.dosage, '0.5-0-2')
-  assert.equal(draft.medicines[0].morning, '.5')
+  assert.equal(medicine.morning, 1)
+  assert.equal(medicine.afternoon, 0)
+  assert.equal(medicine.evening, 2)
+  assert.equal(medicine.dosage, '1-0-2')
+  assert.equal(draft.medicines[0].morning, '1')
 })
 
 test('patient, schedule, quantity, duration and price errors prevent checkout', () => {
@@ -269,5 +272,76 @@ test('quantity validation rejects invalid, zero, negative, fractional, and out-o
     )
   }
 })
+
+test('dispensingDraftPayload maps exact draft DTO fields, numeric doses (1,3,4), empty dose->0, and rejects invalid/fractional values or missing medicineId', () => {
+  const draft = validDraft()
+  draft.patient.patientName = 'Test Patient'
+  draft.patient.doctorName = 'Test Doctor'
+  draft.patient.patientPhone = '9876543210'
+  draft.patient.patientAge = '34'
+  draft.patient.patientGender = 'Female'
+  draft.medicines[0] = {
+    ...draft.medicines[0],
+    medicineId: 123,
+    medicineName: 'Demo 05',
+    strength: '100 mg',
+    morning: '1',
+    afternoon: '3',
+    evening: '4',
+    days: '1',
+    quantity: '8',
+    unitPrice: '188.98',
+    instructions: '',
+  }
+
+  const payload = dispensingDraftPayload(draft)
+  assert.equal(payload.patientName, 'Test Patient')
+  assert.equal(payload.patientId, null)
+  assert.equal(payload.phoneNumber, '9876543210')
+  assert.equal(payload.age, 34)
+  assert.equal(payload.gender, 'Female')
+  assert.equal(payload.doctorName, 'Test Doctor')
+  assert.equal(payload.patientPhone, undefined)
+  assert.equal(payload.patientAge, undefined)
+  assert.equal(payload.patientGender, undefined)
+  assert.deepEqual(payload.medicines, [
+    {
+      medicineId: 123,
+      morning: 1,
+      afternoon: 3,
+      evening: 4,
+      durationDays: 1,
+      quantity: 8,
+      instructions: '',
+    },
+  ])
+
+  // Empty doses default to integer 0
+  const emptyDoseDraft = {
+    ...draft,
+    medicines: [{ ...draft.medicines[0], morning: '', afternoon: '', evening: '2', quantity: '2' }],
+  }
+  const emptyDosePayload = dispensingDraftPayload(emptyDoseDraft)
+  assert.equal(emptyDosePayload.medicines[0].morning, 0)
+  assert.equal(emptyDosePayload.medicines[0].afternoon, 0)
+  assert.equal(emptyDosePayload.medicines[0].evening, 2)
+
+  // Missing valid medicineId throws validation error
+  const noMedIdDraft = {
+    ...draft,
+    medicines: [{ ...draft.medicines[0], medicineId: null }],
+  }
+  assert.throws(() => dispensingDraftPayload(noMedIdDraft), /select a valid medicine/i)
+
+  // Fractional and invalid doses throw validation error
+  for (const badDose of ['0.5', '1.5', '-1', 'abc']) {
+    const badDoseDraft = {
+      ...draft,
+      medicines: [{ ...draft.medicines[0], morning: badDose }],
+    }
+    assert.throws(() => dispensingDraftPayload(badDoseDraft), /whole number/i)
+  }
+})
+
 
 

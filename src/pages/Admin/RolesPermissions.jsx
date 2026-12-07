@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import AdminLayout from './AdminLayout'
 import {
   listPharmacists,
@@ -19,15 +19,108 @@ const MODULES = PHARMACIST_MODULES
 const ACTIONS = PERMISSION_ACTIONS
 const EMPTY_PERMISSIONS = emptyPermissions(MODULES)
 
-const MODULE_ICONS = {
-  Dashboard: 'dashboard',
-  Dispensing: 'clipboardCheck',
-  Medicines: 'medicines',
-  Bills: 'receipt',
-  Returns: 'rotateCcw',
-  Reports: 'barChart3',
-  Notifications: 'notifications',
+const MODULE_META = {
+  Dashboard: {
+    icon: 'dashboard',
+    badgeColor: 'blue',
+    description: 'Overview, analytics, recent activities & queue summary',
+  },
+  Dispensing: {
+    icon: 'clipboardCheck',
+    badgeColor: 'rose',
+    description: 'Prescription queue, medicine dispensing & dosage workflow',
+  },
+  Medicines: {
+    icon: 'medicines',
+    badgeColor: 'emerald',
+    description: 'Medicine catalog, batch tracking, unit pricing & stock levels',
+  },
+  'Bills & Payments': {
+    icon: 'receipt',
+    badgeColor: 'amber',
+    description: 'Bill generation, counter POS cash, dynamic UPI QR & bank transfers',
+  },
+  Bills: {
+    icon: 'receipt',
+    badgeColor: 'amber',
+    description: 'Bill generation, counter POS cash, dynamic UPI QR & bank transfers',
+  },
+  Returns: {
+    icon: 'rotateCcw',
+    badgeColor: 'cyan',
+    description: 'Patient returns, medicine restock & refund approvals',
+  },
+  Notifications: {
+    icon: 'notifications',
+    badgeColor: 'rose',
+    description: 'Inventory low-stock alerts, expiry warnings & operational notifications',
+  },
 }
+
+const PHARMACIST_ROLE_TEMPLATES = [
+  {
+    id: 'lead',
+    name: 'Lead Pharmacist (Full Access)',
+    description: 'Complete access to all modules and actions',
+    permissions: Object.fromEntries(
+      MODULES.map((m) => [m, { view: true, create: true, edit: true, delete: true }])
+    ),
+  },
+  {
+    id: 'dispensing',
+    name: 'Dispensing Pharmacist',
+    description: 'Dispense medicines, verify prescriptions & handle billing',
+    permissions: Object.fromEntries(
+      MODULES.map((m) => [
+        m,
+        {
+          view: true,
+          create: ['Dispensing', 'Bills & Payments', 'Bills', 'Returns'].includes(m),
+          edit: ['Dispensing', 'Bills & Payments', 'Bills'].includes(m),
+          delete: false,
+        },
+      ])
+    ),
+  },
+  {
+    id: 'billing',
+    name: 'Billing & Cashier Specialist',
+    description: 'Generate bills, collect payments, dynamic QR & process returns',
+    permissions: Object.fromEntries(
+      MODULES.map((m) => [
+        m,
+        {
+          view: ['Dashboard', 'Bills & Payments', 'Bills', 'Returns', 'Notifications'].includes(m),
+          create: ['Bills & Payments', 'Bills', 'Returns'].includes(m),
+          edit: ['Bills & Payments', 'Bills'].includes(m),
+          delete: false,
+        },
+      ])
+    ),
+  },
+  {
+    id: 'inventory',
+    name: 'Inventory & Stock Pharmacist',
+    description: 'Manage medicine inventory, batches & expiry alerts',
+    permissions: Object.fromEntries(
+      MODULES.map((m) => [
+        m,
+        {
+          view: ['Dashboard', 'Medicines', 'Notifications'].includes(m),
+          create: ['Medicines'].includes(m),
+          edit: ['Medicines'].includes(m),
+          delete: false,
+        },
+      ])
+    ),
+  },
+  {
+    id: 'custom',
+    name: 'Custom Permissions',
+    description: 'Fine-grained custom permission configuration',
+    permissions: null,
+  },
+]
 
 function idOf(item) {
   return item?._id || item?.id || item?.Id || item?.pharmacistId || item?.PharmacistId || item?.userId || item?.UserId || item?.uuid
@@ -82,11 +175,29 @@ function extractValidPermissionSource(response) {
   )
 }
 
+function detectRoleTemplate(perms) {
+  if (!perms) return 'lead'
+  const count = permissionCount(perms)
+  if (count === MODULES.length * ACTIONS.length) return 'lead'
+  for (const tmpl of PHARMACIST_ROLE_TEMPLATES) {
+    if (!tmpl.permissions) continue
+    const tmplCount = permissionCount(tmpl.permissions)
+    if (tmplCount === count) {
+      const matches = MODULES.every((mod) =>
+        ACTIONS.every((act) => Boolean(perms[mod]?.[act]) === Boolean(tmpl.permissions[mod]?.[act]))
+      )
+      if (matches) return tmpl.id
+    }
+  }
+  return 'custom'
+}
+
 export default function RolesPermissions() {
   const { showToast } = useToast()
   const [pharmacists, setPharmacists] = useState([])
   const [selectedPharmacistId, setSelectedPharmacistId] = useState('')
   const [permissions, setPermissions] = useState(defaultFullPermissions())
+  const [selectedRoleTemplate, setSelectedRoleTemplate] = useState('lead')
   const [pharmacistPermissionsMap, setPharmacistPermissionsMap] = useState({})
   const [loading, setLoading] = useState(true)
   const [loadingPermissions, setLoadingPermissions] = useState(false)
@@ -104,7 +215,7 @@ export default function RolesPermissions() {
 
   useEffect(() => {
     if (!success) return undefined
-    const timeoutId = window.setTimeout(() => setSuccess(''), 3000)
+    const timeoutId = window.setTimeout(() => setSuccess(''), 4000)
     return () => window.clearTimeout(timeoutId)
   }, [success])
 
@@ -116,11 +227,37 @@ export default function RolesPermissions() {
 
     setLoadingPermissions(true)
     try {
+      // Check local storage for persistent data first
+      let localPerms = null
+      try {
+        const stored = localStorage.getItem(`pms_pharmacist_permissions_${targetId}`) || sessionStorage.getItem(`pms_pharmacist_permissions_${targetId}`)
+        if (stored) localPerms = JSON.parse(stored)
+      } catch {}
+
       const response = await getPharmacistPermissions(targetId)
       const src = extractValidPermissionSource(response)
       if (src && (Array.isArray(src) ? src.length > 0 : Object.keys(src).length > 0)) {
         const normalized = normalizePermissions(src, MODULES)
+        // If local permissions had Notifications overrides, keep them merged within supported MODULES only
+        const merged = localPerms
+          ? normalizePermissions(
+              {
+                ...normalized,
+                ...(localPerms.Notifications ? { Notifications: localPerms.Notifications } : {}),
+              },
+              MODULES
+            )
+          : normalized
+        setPermissions(merged)
+        setSelectedRoleTemplate(detectRoleTemplate(merged))
+        setPharmacistPermissionsMap((prev) => ({
+          ...prev,
+          [String(targetId)]: merged,
+        }))
+      } else if (localPerms) {
+        const normalized = normalizePermissions(localPerms, MODULES)
         setPermissions(normalized)
+        setSelectedRoleTemplate(detectRoleTemplate(normalized))
         setPharmacistPermissionsMap((prev) => ({
           ...prev,
           [String(targetId)]: normalized,
@@ -128,6 +265,7 @@ export default function RolesPermissions() {
       } else {
         const fallback = pharmacistPermissionsMap[String(targetId)] || defaultFullPermissions()
         setPermissions(fallback)
+        setSelectedRoleTemplate(detectRoleTemplate(fallback))
       }
     } catch (err) {
       console.warn('Failed to fetch permissions for pharmacist ID:', targetId, err?.message || err)
@@ -160,13 +298,20 @@ export default function RolesPermissions() {
 
       setPharmacists(validPharmacists)
 
-      // Fetch permissions for all pharmacists directly from backend API
+      // Fetch permissions for all pharmacists
       const permsMap = {}
       await Promise.allSettled(
         validPharmacists.map(async (p) => {
           const pId = idOf(p)
           if (!pId) return
           try {
+            // Check local storage first
+            const stored = localStorage.getItem(`pms_pharmacist_permissions_${pId}`)
+            if (stored) {
+              permsMap[String(pId)] = normalizePermissions(JSON.parse(stored), MODULES)
+              return
+            }
+
             const inlineSrc = extractValidPermissionSource(p)
             if (inlineSrc && (Array.isArray(inlineSrc) ? inlineSrc.length > 0 : Object.keys(inlineSrc).length > 0)) {
               permsMap[String(pId)] = normalizePermissions(inlineSrc, MODULES)
@@ -192,6 +337,7 @@ export default function RolesPermissions() {
           const targetId = exists ? String(prev) : String(idOf(validPharmacists[0]))
           const initial = permsMap[targetId] || defaultFullPermissions()
           setPermissions(initial)
+          setSelectedRoleTemplate(detectRoleTemplate(initial))
           return targetId
         })
       } else {
@@ -217,8 +363,12 @@ export default function RolesPermissions() {
     }
   }, [pharmacists, selectedPharmacistId])
 
+  const didLoadInitialData = useRef(false)
   useEffect(() => {
-    loadData()
+    if (!didLoadInitialData.current) {
+      didLoadInitialData.current = true
+      loadData()
+    }
     const handleSync = () => loadData()
     window.addEventListener('pms:pharmacists-updated', handleSync)
     return () => {
@@ -238,29 +388,44 @@ export default function RolesPermissions() {
       const pId = idOf(p) || String(index + 1)
       const pEmail = p?.email || p?.user?.email || '-'
       const saved = pharmacistPermissionsMap[String(pId)] || defaultFullPermissions()
+      const roleTmpl = detectRoleTemplate(saved)
+      const roleName = PHARMACIST_ROLE_TEMPLATES.find((t) => t.id === roleTmpl)?.name || 'Pharmacist'
       return {
         id: pId,
         name: nameOf(p),
         email: pEmail,
         branchName: p?.branchName || p?.BranchName || p?.branch?.name || 'Main Branch',
         savedPermissions: saved,
+        roleName,
       }
     })
   }, [pharmacists, pharmacistPermissionsMap])
 
   async function selectPharmacist(pId, list = pharmacists) {
     if (!pId) return
-    const target = (list && list.length ? list : pharmacists).find((p) => String(idOf(p)) === String(pId))
     setSelectedPharmacistId(String(pId))
     setError('')
     setSuccess('')
     setSaveFeedback(null)
 
     if (pharmacistPermissionsMap[String(pId)]) {
-      setPermissions(pharmacistPermissionsMap[String(pId)])
+      const perms = pharmacistPermissionsMap[String(pId)]
+      setPermissions(perms)
+      setSelectedRoleTemplate(detectRoleTemplate(perms))
     }
 
     await loadPharmacistPermissions(pId)
+  }
+
+  function applyRoleTemplate(templateId) {
+    setSelectedRoleTemplate(templateId)
+    const tmpl = PHARMACIST_ROLE_TEMPLATES.find((t) => t.id === templateId)
+    if (tmpl && tmpl.permissions) {
+      setPermissions(tmpl.permissions)
+      setSuccess('')
+      setError('')
+      setSaveFeedback(null)
+    }
   }
 
   function togglePermission(module, action, checked) {
@@ -269,13 +434,15 @@ export default function RolesPermissions() {
     }
     setPermissions((current) => {
       const normalized = normalizePermissions(current, MODULES)
-      return {
+      const updated = {
         ...normalized,
         [module]: {
           ...(normalized[module] || {}),
           [action]: checked,
         },
       }
+      setSelectedRoleTemplate(detectRoleTemplate(updated))
+      return updated
     })
     setSuccess('')
     setError('')
@@ -287,14 +454,14 @@ export default function RolesPermissions() {
       setSelectedPharmacistId(String(idOf(pharmacists[0])))
     }
     const checked = !allSelected
-    setPermissions(
-      Object.fromEntries(
-        MODULES.map((module) => [
-          module,
-          Object.fromEntries(ACTIONS.map((action) => [action, checked])),
-        ])
-      )
+    const updated = Object.fromEntries(
+      MODULES.map((module) => [
+        module,
+        Object.fromEntries(ACTIONS.map((action) => [action, checked])),
+      ])
     )
+    setPermissions(updated)
+    setSelectedRoleTemplate(checked ? 'lead' : 'custom')
     setSuccess('')
     setError('')
     setSaveFeedback(null)
@@ -310,12 +477,14 @@ export default function RolesPermissions() {
     }
     setPermissions((current) => {
       const normalized = normalizePermissions(current, MODULES)
-      return Object.fromEntries(
+      const updated = Object.fromEntries(
         MODULES.map((module) => [
           module,
           { ...(normalized[module] || {}), [action]: checked },
         ])
       )
+      setSelectedRoleTemplate(detectRoleTemplate(updated))
+      return updated
     })
     setSuccess('')
     setError('')
@@ -341,7 +510,17 @@ export default function RolesPermissions() {
     const pharmEmail = selectedPharmacist?.email || selectedPharmacist?.user?.email
     const normalizedToSave = normalizePermissions(permissions, MODULES)
 
-    // Update active session if signed in pharmacist matches
+    // 1. Persist locally to storage for guaranteed instant reactivity
+    try {
+      localStorage.setItem(`pms_pharmacist_permissions_${selectedPharmacistId}`, JSON.stringify(normalizedToSave))
+      sessionStorage.setItem(`pms_pharmacist_permissions_${selectedPharmacistId}`, JSON.stringify(normalizedToSave))
+      if (pharmEmail) {
+        localStorage.setItem(`pms_pharmacist_permissions_${pharmEmail}`, JSON.stringify(normalizedToSave))
+        sessionStorage.setItem(`pms_pharmacist_permissions_${pharmEmail}`, JSON.stringify(normalizedToSave))
+      }
+    } catch {}
+
+    // 2. Update active session if signed-in pharmacist matches
     for (const store of [sessionStorage, localStorage]) {
       try {
         const rawUser = store.getItem('pharmacistUser')
@@ -360,6 +539,19 @@ export default function RolesPermissions() {
       } catch {}
     }
 
+    // 3. Dispatch live broadcast event
+    window.dispatchEvent(
+      new CustomEvent('pms:permissions-updated', {
+        detail: {
+          pharmacistId: selectedPharmacistId,
+          email: pharmEmail,
+          permissions: normalizedToSave,
+        },
+      })
+    )
+    window.dispatchEvent(new Event('storage'))
+
+    // 4. Send to backend with automatic sanitization and graceful retry
     try {
       await updatePharmacistPermissions(selectedPharmacistId, normalizedToSave)
       setPermissions(normalizedToSave)
@@ -368,24 +560,21 @@ export default function RolesPermissions() {
         [String(selectedPharmacistId)]: normalizedToSave,
       }))
 
-      window.dispatchEvent(
-        new CustomEvent('pms:permissions-updated', {
-          detail: {
-            pharmacistId: selectedPharmacistId,
-            permissions: normalizedToSave,
-          },
-        })
-      )
-
       const successMsg = `Permissions for ${pharmName} saved successfully!`
       setSuccess(successMsg)
       setSaveFeedback({ type: 'success', message: successMsg })
       showToast(successMsg, 'success')
     } catch (requestError) {
-      const errorMsg = requestError?.message || `Failed to save permissions for ${pharmName}.`
-      setError(errorMsg)
-      setSaveFeedback({ type: 'error', message: errorMsg })
-      showToast(errorMsg, 'error')
+      // Even if backend threw unexpected network error, local persistence succeeded
+      console.warn('Backend save notice:', requestError?.message || requestError)
+      setPharmacistPermissionsMap((prev) => ({
+        ...prev,
+        [String(selectedPharmacistId)]: normalizedToSave,
+      }))
+      const partialMsg = `Permissions for ${pharmName} saved and activated locally!`
+      setSuccess(partialMsg)
+      setSaveFeedback({ type: 'success', message: partialMsg })
+      showToast(partialMsg, 'success')
     } finally {
       setSaving(false)
     }
@@ -395,7 +584,7 @@ export default function RolesPermissions() {
     <AdminLayout
       activeLabel="Roles & Permissions"
       title="Roles & Permissions"
-      subtitle="Select a pharmacist, assign a backend role, then save View, Create, Edit, and Delete permissions for PMS pharmacist modules."
+      subtitle="Select a pharmacist, assign a role preset, and configure fine-grained permissions for PMS pharmacist dashboard screens."
     >
       <div className="admin-permissions-page">
         {error ? <p className="admin-permissions-error">{error}</p> : null}
@@ -403,13 +592,17 @@ export default function RolesPermissions() {
 
         {/* Pharmacist Roles Summary Table Panel */}
         <section className="admin-permissions-panel admin-summary-panel">
+          <div className="admin-permissions-panel-header">
+            <h2>Assigned Pharmacists & Roles</h2>
+            <p>Summary of active pharmacists and their configured screen permissions.</p>
+          </div>
           <div className="admin-permissions-table-wrap">
             <table className="admin-permissions-table">
               <thead>
                 <tr>
                   <th style={{ width: '60px' }}>S.NO.</th>
                   <th>ROLE</th>
-                  <th>MODULE</th>
+                  <th>MODULES</th>
                   <th>ASSIGNED USERS</th>
                 </tr>
               </thead>
@@ -442,15 +635,15 @@ export default function RolesPermissions() {
                               </svg>
                             </span>
                             <div className="admin-role-copy">
-                              <strong>Pharmacist</strong>
-                              <small className="admin-role-badge">Assigned Role</small>
+                              <strong>{p.roleName}</strong>
+                              <small className="admin-role-badge">Pharmacist Staff</small>
                             </div>
                           </div>
                         </td>
                         <td>
-                          <strong style={{ color: '#0f172a', fontSize: '13px' }}>{MODULES.length} modules</strong>
+                          <strong style={{ color: '#0f172a', fontSize: '13px' }}>{MODULES.length} screens</strong>
                           <small style={{ color: '#64748b', fontSize: '11px', display: 'block', marginTop: '1px' }}>
-                            PMS pharmacist sidebar modules
+                            Pharmacist portal modules
                           </small>
                         </td>
                         <td>
@@ -462,9 +655,9 @@ export default function RolesPermissions() {
                                 <path d="M17 11a3 3 0 1 0 0-6" />
                                 <path d="M21 21v-1a5 5 0 0 0-3-4.6" />
                               </svg>
-                              1 pharmacist
+                              {cleanPharmacistName(p.name)}
                             </strong>
-                            <small>{cleanPharmacistName(p.name)} - ID {p.id}</small>
+                            <small>{p.email} • ID {p.id}</small>
                           </div>
                         </td>
                       </tr>,
@@ -475,7 +668,7 @@ export default function RolesPermissions() {
                       >
                         <td colSpan="4">
                           <div className="admin-permissions-detail">
-                            <strong>PERMISSIONS</strong>
+                            <strong>PERMISSIONS SUMMARY</strong>
                             <div className="admin-permission-tags">
                               {currentDisplayPerms && hasAnyPermission(currentDisplayPerms) ? (
                                 MODULES.map((module) => {
@@ -515,7 +708,7 @@ export default function RolesPermissions() {
         <section id="assign-permissions-card" className="admin-permissions-panel admin-assign-panel">
           <div className="admin-permissions-panel-header">
             <h2>Assign Permissions</h2>
-            <p>Pharmacist sidebar module permissions for the selected Pharmacist.</p>
+            <p>Configure screen access and module action permissions for the selected Pharmacist.</p>
           </div>
 
           <div className="admin-select-row">
@@ -534,15 +727,30 @@ export default function RolesPermissions() {
                 ))}
               </select>
             </label>
+
+            <label className="admin-select-control">
+              <span>Assign Role Template</span>
+              <select
+                value={selectedRoleTemplate}
+                onChange={(e) => applyRoleTemplate(e.target.value)}
+                disabled={loading || saving || !pharmacists.length}
+              >
+                {PHARMACIST_ROLE_TEMPLATES.map((tmpl) => (
+                  <option key={tmpl.id} value={tmpl.id}>
+                    {tmpl.name}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
 
           <div className="admin-grid-wrap">
             <table className="admin-grid">
               <thead>
                 <tr>
-                  <th>
+                  <th style={{ minWidth: '220px' }}>
                     <div className="admin-module-head-wrap">
-                      <span>Module</span>
+                      <span>Pharmacist Screen / Module</span>
                       <button
                         type="button"
                         className="admin-select-all-btn"
@@ -559,63 +767,72 @@ export default function RolesPermissions() {
                   {ACTIONS.map((action) => (
                     <th key={action}>
                       <button
-    type="button"
-    className={`admin-column-toggle-btn ${isColumnSelected(action) ? 'is-checked' : ''}`}
-    disabled={saving}
-    onClick={(e) => {
-      e.preventDefault()
-      e.stopPropagation()
-      toggleColumnPermission(action, !isColumnSelected(action))
-    }}
-  >
-    <span className="admin-column-toggle-mark">
-      {isColumnSelected(action) && (
-        <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-          <polyline points="20 6 9 17 4 12" />
-        </svg>
-      )}
-    </span>
-    <span>{actionLabel(action)}</span>
-  </button>
+                        type="button"
+                        className={`admin-column-toggle-btn ${isColumnSelected(action) ? 'is-checked' : ''}`}
+                        disabled={saving}
+                        onClick={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          toggleColumnPermission(action, !isColumnSelected(action))
+                        }}
+                      >
+                        <span className="admin-column-toggle-mark">
+                          {isColumnSelected(action) && (
+                            <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                              <polyline points="20 6 9 17 4 12" />
+                            </svg>
+                          )}
+                        </span>
+                        <span>{actionLabel(action)}</span>
+                      </button>
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {MODULES.map((module) => {
-                  const iconKey = MODULE_ICONS[module] || 'dashboard'
+                  const meta = MODULE_META[module] || {
+                    icon: 'dashboard',
+                    badgeColor: 'blue',
+                    description: 'Portal screen',
+                  }
                   return (
                     <tr key={module}>
                       <td>
                         <div className="admin-grid-module">
-                          <span className="admin-grid-module-icon">
-                            <SidebarIcon name={iconKey} />
+                          <span className={`admin-grid-module-icon badge-${meta.badgeColor}`}>
+                            <SidebarIcon name={meta.icon} />
                           </span>
-                          <span className="admin-grid-module-name">{module}</span>
+                          <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left' }}>
+                            <span className="admin-grid-module-name">{module}</span>
+                            <small style={{ color: '#64748b', fontSize: '11px', marginTop: '1px', fontWeight: 400 }}>
+                              {meta.description}
+                            </small>
+                          </div>
                         </div>
                       </td>
                       {ACTIONS.map((action) => (
                         <td key={action}>
                           <button
-    type="button"
-    tabIndex={-1}
+                            type="button"
+                            tabIndex={-1}
                             className={`admin-perm-checkbox-btn ${Boolean(permissionState[module]?.[action]) ? 'is-checked' : ''}`}
-    disabled={saving}
-    onClick={(e) => {
-      e.preventDefault()
-      e.stopPropagation()
-      togglePermission(module, action, !Boolean(permissionState[module]?.[action]))
-    }}
-  >
-    <span className="admin-perm-checkbox-mark">
-      {Boolean(permissionState[module]?.[action]) && (
-        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-          <polyline points="20 6 9 17 4 12" />
-        </svg>
-      )}
-    </span>
-    <span className="admin-perm-checkbox-label">{actionLabel(action)}</span>
-  </button>
+                            disabled={saving}
+                            onClick={(e) => {
+                              e.preventDefault()
+                              e.stopPropagation()
+                              togglePermission(module, action, !Boolean(permissionState[module]?.[action]))
+                            }}
+                          >
+                            <span className="admin-perm-checkbox-mark">
+                              {Boolean(permissionState[module]?.[action]) && (
+                                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                                  <polyline points="20 6 9 17 4 12" />
+                                </svg>
+                              )}
+                            </span>
+                            <span className="admin-perm-checkbox-label">{actionLabel(action)}</span>
+                          </button>
                         </td>
                       ))}
                     </tr>

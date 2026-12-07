@@ -84,8 +84,7 @@ function SuperAdminDashboard() {
       }
     }
     loadActivities()
-    window.addEventListener('focus', loadActivities)
-    return () => { active = false; window.removeEventListener('focus', loadActivities) }
+    return () => { active = false }
   }, [])
 
   async function loadDashboard() {
@@ -128,7 +127,10 @@ function SuperAdminDashboard() {
     })
   }
 
+  const didLoadInitialDashboard = useRef(false)
   useEffect(() => {
+    if (didLoadInitialDashboard.current) return
+    didLoadInitialDashboard.current = true
     loadDashboard()
     return () => { dashboardRequest.current += 1 }
   }, [])
