@@ -1989,6 +1989,8 @@ public class PharmacySuperAdminController : ControllerBase
         if (through < from)
             return BadRequest(new { success = false, message = "End date must be on or after start date." });
 
+        var exclusiveEnd = through.AddDays(1);
+
         var pharmaciesQuery = _db.Pharmacies.AsNoTracking();
         if (pharmacyId.HasValue)
         {
@@ -1997,24 +1999,113 @@ public class PharmacySuperAdminController : ControllerBase
             pharmaciesQuery = pharmaciesQuery.Where(p => p.Id == pharmacyId.Value);
         }
 
-        var totals = await _db.PharmacyBills.AsNoTracking()
-            .Where(b => b.BillDate >= from && b.BillDate < through.AddDays(1)
-                        && b.PaymentStatus == "Paid")
-            .GroupBy(b => b.PharmacyId)
-            .Select(g => new { PharmacyId = g.Key, Revenue = g.Sum(b => b.GrandTotal), PaidBillCount = g.Count() })
-            .ToListAsync();
-        var totalsByPharmacy = totals.ToDictionary(x => x.PharmacyId);
-        var pharmacies = await pharmaciesQuery.OrderBy(p => p.Name)
+        var pharmacies = await pharmaciesQuery
+            .OrderBy(p => p.Name)
             .Select(p => new { PharmacyId = p.Id, PharmacyName = p.Name, IsActive = p.IsActive })
             .ToListAsync();
-        var rows = pharmacies.Select(p => new
+
+        var pharmacyIds = pharmacies.Select(p => p.PharmacyId).ToList();
+
+        var billTotals = await _db.PharmacyBills.AsNoTracking()
+            .Where(b => pharmacyIds.Contains(b.PharmacyId)
+                        && b.BillDate >= from && b.BillDate < exclusiveEnd
+                        && b.PaymentStatus == "Paid")
+            .GroupBy(b => b.PharmacyId)
+            .Select(g => new
+            {
+                PharmacyId = g.Key,
+                Sales = g.Sum(b => b.SubTotal),
+                Gst = g.Sum(b => b.GSTAmount),
+                Revenue = g.Sum(b => b.GrandTotal),
+                PaidBillCount = g.Count(),
+                LastBillDate = g.Max(b => (DateTime?)b.BillDate)
+            })
+            .ToListAsync();
+        var billsByPharmacy = billTotals.ToDictionary(x => x.PharmacyId);
+
+        var purchaseTotals = await _db.PurchaseOrderItems.AsNoTracking()
+            .Where(i => pharmacyIds.Contains(i.PurchaseOrder.PharmacyId)
+                        && i.PurchaseOrder.OrderDate >= from && i.PurchaseOrder.OrderDate < exclusiveEnd
+                        && i.PurchaseOrder.Status != "Cancelled")
+            .GroupBy(i => i.PurchaseOrder.PharmacyId)
+            .Select(g => new
+            {
+                PharmacyId = g.Key,
+                Purchases = g.Sum(i => (i.ReceivedQuantity > 0 ? i.ReceivedQuantity : i.OrderedQuantity) * i.UnitCost)
+            })
+            .ToListAsync();
+        var purchasesByPharmacy = purchaseTotals.ToDictionary(x => x.PharmacyId);
+
+        var prescriptionCounts = await _db.Prescriptions.AsNoTracking()
+            .Where(pr => pharmacyIds.Contains(pr.PharmacyId)
+                         && pr.PrescriptionDate >= from && pr.PrescriptionDate < exclusiveEnd)
+            .GroupBy(pr => pr.PharmacyId)
+            .Select(g => new { PharmacyId = g.Key, Count = g.Count() })
+            .ToListAsync();
+        var prescriptionsByPharmacy = prescriptionCounts.ToDictionary(x => x.PharmacyId, x => x.Count);
+
+        var admins = await _db.Users.AsNoTracking()
+            .Where(u => u.PharmacyId != null
+                        && pharmacyIds.Contains(u.PharmacyId.Value)
+                        && u.Role == "PharmacyAdmin")
+            .OrderByDescending(u => u.IsActive)
+            .ThenBy(u => u.Id)
+            .Select(u => new { PharmacyId = u.PharmacyId!.Value, AdminId = u.Id, AdminName = u.Name ?? u.Email ?? "Admin" })
+            .ToListAsync();
+        var adminByPharmacy = admins
+            .GroupBy(a => a.PharmacyId)
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var branchNames = await _db.Branches.AsNoTracking()
+            .Where(b => b.PharmacyId != null && pharmacyIds.Contains(b.PharmacyId.Value))
+            .OrderByDescending(b => b.IsActive)
+            .ThenBy(b => b.Id)
+            .Select(b => new { PharmacyId = b.PharmacyId!.Value, b.Name })
+            .ToListAsync();
+        var branchByPharmacy = branchNames
+            .GroupBy(b => b.PharmacyId)
+            .ToDictionary(g => g.Key, g => g.First().Name);
+
+        var maxRevenue = billTotals.Count > 0 ? billTotals.Max(x => x.Revenue) : 0m;
+
+        var rows = pharmacies.Select(p =>
         {
-            p.PharmacyId,
-            p.PharmacyName,
-            p.IsActive,
-            Revenue = totalsByPharmacy.TryGetValue(p.PharmacyId, out var t) ? t.Revenue : 0m,
-            PaidBillCount = totalsByPharmacy.TryGetValue(p.PharmacyId, out var c) ? c.PaidBillCount : 0
+            billsByPharmacy.TryGetValue(p.PharmacyId, out var bill);
+            purchasesByPharmacy.TryGetValue(p.PharmacyId, out var purchase);
+            prescriptionsByPharmacy.TryGetValue(p.PharmacyId, out var rxCount);
+            adminByPharmacy.TryGetValue(p.PharmacyId, out var admin);
+            branchByPharmacy.TryGetValue(p.PharmacyId, out var primaryBranch);
+
+            var revenue = bill?.Revenue ?? 0m;
+            var paidBillCount = bill?.PaidBillCount ?? 0;
+            var performance = maxRevenue > 0m
+                ? Math.Round((double)(revenue / maxRevenue * 100m), 1)
+                : 0.0;
+            var status = !p.IsActive
+                ? "Cancelled"
+                : (paidBillCount > 0 || (purchase?.Purchases ?? 0m) > 0m ? "Completed" : "Pending");
+
+            return new
+            {
+                p.PharmacyId,
+                p.PharmacyName,
+                p.IsActive,
+                AdminId = admin?.AdminId,
+                AdminName = admin?.AdminName ?? "Unassigned",
+                BranchName = string.IsNullOrWhiteSpace(primaryBranch) ? p.PharmacyName : primaryBranch,
+                Purchases = purchase?.Purchases ?? 0m,
+                Sales = bill?.Sales ?? 0m,
+                Prescriptions = rxCount,
+                Gst = bill?.Gst ?? 0m,
+                Revenue = revenue,
+                TotalRevenue = revenue,
+                PaidBillCount = paidBillCount,
+                BranchPerformance = performance,
+                Status = status,
+                Date = (bill?.LastBillDate ?? through).ToString("yyyy-MM-dd")
+            };
         }).ToList();
+
         return Ok(new
         {
             success = true,
@@ -2023,6 +2114,10 @@ public class PharmacySuperAdminController : ControllerBase
             summary = new
             {
                 totalRevenue = rows.Sum(x => x.Revenue),
+                totalSales = rows.Sum(x => x.Sales),
+                totalPurchases = rows.Sum(x => x.Purchases),
+                totalPrescriptions = rows.Sum(x => x.Prescriptions),
+                totalGst = rows.Sum(x => x.Gst),
                 totalPharmacies = rows.Count,
                 pharmaciesWithRevenue = rows.Count(x => x.PaidBillCount > 0)
             },
