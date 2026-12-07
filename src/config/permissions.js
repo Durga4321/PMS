@@ -1,6 +1,6 @@
 export const PERMISSION_ACTIONS = ['view', 'create', 'edit', 'delete']
 
-export const ADMIN_MODULES = ['Dashboard', 'Pharmacies', 'Users', 'Roles & Permissions', 'Medicines', 'Branches', 'Stock', 'Suppliers', 'Purchase Orders', 'Stock Transfers', 'Prescriptions', 'Dispensing', 'Expiry Alerts', 'Reports', 'Settings']
+export const ADMIN_MODULES = ['Dashboard', 'Pharmacies', 'Users', 'Roles & Permissions', 'Medicines', 'Branches', 'Stock', 'Suppliers', 'Purchase Orders', 'Stock Transfers', 'Prescriptions', 'Dispensing', 'Expiry Alerts', 'Reports', 'Notifications', 'Settings']
 
 export const MODULE_ALIASES = {
   Dashboard: ['dashboard'],
@@ -27,6 +27,7 @@ export const MODULE_ALIASES = {
   Dispensing: ['dispensing', 'sales', 'billing'],
   'Expiry Alerts': ['expiry alerts', 'expiry', 'near expiry'],
   Reports: ['reports'],
+  Notifications: ['notifications', 'notification', 'alerts', 'alert'],
   Settings: ['settings'],
 }
 

@@ -1,7 +1,7 @@
 export function returnList(response) {
   if (Array.isArray(response)) return response
   if (!response || typeof response !== 'object') return []
-  for (const key of ['items', 'returns', 'records', 'results', 'inventory', 'medicines', 'batches', 'data']) {
+  for (const key of ['items', 'billItems', 'lineItems', 'eligibleMedicines', 'returns', 'records', 'results', 'inventory', 'medicines', 'batches', 'data']) {
     if (Array.isArray(response[key])) return response[key]
     if (response[key] && typeof response[key] === 'object') {
       const nested = returnList(response[key])
@@ -210,6 +210,204 @@ export function isReturnApproved(record) { return record?.restocked === true || 
 
 // Use the server's absolute inventory quantities. Never increment a medicine
 // by its name in the browser: that can affect another branch or double-count.
+export function normalizeReturnPhone(raw) {
+  const digits = String(raw || '').replace(/\D/g, '')
+  return digits.length > 10 ? digits.slice(-10) : digits
+}
+
+export function extractPatientDetailsFromLookup({ phone = '', historyRes = null, patientsRes = null, billsRes = null } = {}) {
+  const targetPhone = normalizeReturnPhone(phone)
+  const historyRoot = historyRes?.data ?? historyRes?.result ?? historyRes
+  const historyPatient =
+    historyRoot?.patient && typeof historyRoot.patient === 'object'
+      ? historyRoot.patient
+      : historyRoot?.patientDetails && typeof historyRoot.patientDetails === 'object'
+        ? historyRoot.patientDetails
+        : historyRoot?.patientInfo && typeof historyRoot.patientInfo === 'object'
+          ? historyRoot.patientInfo
+          : historyRoot?.profile && typeof historyRoot.profile === 'object'
+            ? historyRoot.profile
+            : Array.isArray(historyRoot?.patients) && historyRoot.patients[0] && typeof historyRoot.patients[0] === 'object'
+              ? historyRoot.patients[0]
+              : historyRoot && typeof historyRoot === 'object' && !Array.isArray(historyRoot)
+                ? historyRoot
+                : {}
+
+  const patientsRaw =
+    patientsRes?.data?.items ||
+    patientsRes?.data?.patients ||
+    patientsRes?.patients ||
+    patientsRes?.items ||
+    patientsRes?.data ||
+    patientsRes ||
+    []
+  const patientRows = Array.isArray(patientsRaw) ? patientsRaw : []
+  const matchedPatientRow =
+    patientRows.find((p) => {
+      const pPhone = normalizeReturnPhone(p?.patientPhone || p?.phoneNumber || p?.phone || p?.mobile || '')
+      return targetPhone && pPhone === targetPhone
+    }) || (patientRows.length === 1 ? patientRows[0] : null)
+
+  const pickStr = (...vals) => {
+    for (const v of vals) {
+      if (v !== undefined && v !== null && String(v).trim() !== '') return String(v).trim()
+    }
+    return ''
+  }
+
+  const name = pickStr(
+    historyPatient?.patientName,
+    historyPatient?.fullName,
+    historyPatient?.name,
+    historyRoot?.patientName,
+    historyRoot?.fullName,
+    historyRoot?.name,
+    matchedPatientRow?.patientName,
+    matchedPatientRow?.fullName,
+    matchedPatientRow?.name
+  )
+  const age = pickStr(
+    historyPatient?.patientAge,
+    historyPatient?.age,
+    historyRoot?.patientAge,
+    historyRoot?.age,
+    matchedPatientRow?.patientAge,
+    matchedPatientRow?.age
+  )
+  const gender = pickStr(
+    historyPatient?.patientGender,
+    historyPatient?.gender,
+    historyRoot?.patientGender,
+    historyRoot?.gender,
+    matchedPatientRow?.patientGender,
+    matchedPatientRow?.gender
+  )
+  const patientId = pickStr(
+    historyPatient?.publicPatientId,
+    historyPatient?.patientId,
+    historyPatient?.id,
+    historyRoot?.publicPatientId,
+    historyRoot?.patientId,
+    matchedPatientRow?.publicPatientId,
+    matchedPatientRow?.patientId,
+    matchedPatientRow?.id
+  )
+  const resolvedPhone = normalizeReturnPhone(
+    pickStr(
+      historyPatient?.mobile,
+      historyPatient?.mobileNumber,
+      historyPatient?.phoneNumber,
+      historyPatient?.patientPhone,
+      historyPatient?.phone,
+      historyPatient?.contactNumber,
+      historyRoot?.mobile,
+      historyRoot?.phone,
+      targetPhone
+    )
+  )
+
+  const billMap = new Map()
+  const addBill = (b) => {
+    if (!b || typeof b !== 'object') return
+    const id = pickStr(b.billId, b.BillId, b.id, b.Id, b.billNumber)
+    if (!id || !/^\d+$/.test(id)) return
+    const existing = billMap.get(id) || {}
+    billMap.set(id, {
+      billId: id,
+      patientName: pickStr(b.patientName, b.patient?.name, b.customerName, existing.patientName, name),
+      patientPhone: normalizeReturnPhone(b.patientPhone || b.mobile || b.phoneNumber || b.phone || b.patient?.patientPhone || b.patient?.phone || existing.patientPhone || resolvedPhone || targetPhone),
+      totalAmount: b.totalAmount ?? b.grandTotal ?? b.netAmount ?? b.amount ?? b.total ?? existing.totalAmount ?? null,
+      status: pickStr(b.status, b.paymentStatus, existing.status),
+      createdAt: pickStr(b.billDate, b.createdAt, b.date, existing.createdAt),
+    })
+  }
+
+  // Direct bill arrays (where item.id is itself a billId)
+  const directBillCollections = [
+    historyRoot?.bills,
+    historyRoot?.billingHistory,
+    historyRoot?.patientBills,
+    historyRoot?.invoices,
+    historyRoot?.pharmacyBills,
+  ]
+  for (const col of directBillCollections) {
+    if (!Array.isArray(col)) continue
+    for (const item of col) {
+      addBill(item)
+      if (item?.bill && typeof item.bill === 'object') {
+        addBill(item.bill)
+      }
+    }
+  }
+
+  // Timeline / prescription / dispensing collections (where billId or nested bill holds the bill reference)
+  const nestedCollections = [
+    historyRoot?.prescriptions,
+    historyRoot?.dispensing,
+    historyRoot?.dispensings,
+    historyRoot?.dispensingHistory,
+    historyRoot?.visits,
+    historyRoot?.history,
+    historyRoot?.records,
+    historyRoot?.transactions,
+    historyRoot?.orders,
+    historyRoot?.timeline,
+    Array.isArray(historyRoot) ? historyRoot : null,
+  ]
+  for (const col of nestedCollections) {
+    if (!Array.isArray(col)) continue
+    for (const item of col) {
+      if (item?.billId != null || item?.BillId != null || item?.billNumber != null) {
+        addBill(item)
+      }
+      if (item?.bill && typeof item.bill === 'object') {
+        addBill(item.bill)
+      }
+      if (Array.isArray(item?.bills)) {
+        for (const nestedBill of item.bills) addBill(nestedBill)
+      }
+    }
+  }
+
+  const billsRaw =
+    billsRes?.data?.items ||
+    billsRes?.data?.bills ||
+    billsRes?.bills ||
+    billsRes?.items ||
+    billsRes?.data ||
+    billsRes ||
+    []
+  if (Array.isArray(billsRaw)) {
+    for (const b of billsRaw) {
+      const bPhone = normalizeReturnPhone(b?.patientPhone || b?.phoneNumber || b?.phone || b?.patient?.patientPhone || b?.patient?.phone || '')
+      const bPatientId = pickStr(b?.patientId, b?.publicPatientId, b?.patient?.id)
+      const phoneMatch = Boolean(targetPhone && bPhone && bPhone === targetPhone)
+      const idMatch = Boolean(patientId && bPatientId && bPatientId === patientId)
+      if (phoneMatch || idMatch) {
+        addBill(b)
+      }
+    }
+  }
+
+  const bills = Array.from(billMap.values()).sort((a, b) => Number(b.billId) - Number(a.billId))
+  const finalName = name || pickStr(bills[0]?.patientName)
+  const found = Boolean(finalName || age || gender || bills.length > 0)
+
+  return {
+    found,
+    patient: found
+      ? {
+          id: patientId,
+          name: finalName || 'Patient',
+          phone: resolvedPhone || targetPhone,
+          age,
+          gender,
+        }
+      : null,
+    bills,
+  }
+}
+
 export function applyReturnedInventory(catalogue, inventory) {
   return catalogue.map((medicine) => {
     const id = medicineIdentity(medicine)

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { pharmacistReturnsApi } from '../../config/api.js'
+import { extractPatientDetailsFromLookup } from './returnsModel.js'
 
 function isAbortError(err) {
   return (
@@ -158,5 +159,89 @@ test('options and history define clear cache helpers and deduplicate calls', () 
   assert.equal(typeof pharmacistReturnsApi.clearHistoryCache, 'function')
   pharmacistReturnsApi.clearOptionsCache()
   pharmacistReturnsApi.clearHistoryCache()
+})
+
+test('extractPatientDetailsFromLookup merges patient profile and bills from phone lookup sources', () => {
+  const result = extractPatientDetailsFromLookup({
+    phone: '9908435990',
+    historyRes: {
+      data: {
+        patient: {
+          patientId: 77,
+          patientName: 'Rajesh',
+          patientAge: 34,
+          patientGender: 'Male',
+        },
+        bills: [
+          { billId: 4, totalAmount: 1269.95, status: 'Unpaid' },
+        ],
+      },
+    },
+    billsRes: {
+      data: {
+        items: [
+          { id: 4, patientId: 77, patientPhone: '9908435990', grandTotal: 1269.95 },
+          { id: 8, patientId: 77, patientPhone: '9908435990', grandTotal: 450.0 },
+          { id: 9, patientId: 99, patientPhone: '9111111111', grandTotal: 200.0 },
+        ],
+      },
+    },
+  })
+
+  assert.equal(result.found, true)
+  assert.equal(result.patient.name, 'Rajesh')
+  assert.equal(result.patient.phone, '9908435990')
+  assert.equal(result.patient.age, '34')
+  assert.equal(result.patient.gender, 'Male')
+  assert.deepEqual(result.bills.map((b) => b.billId), ['8', '4'])
+})
+
+test('billItems validates numeric positive billId before calling /api/pharmacy/returns/bills/{billId}/items', async () => {
+  await assert.rejects(
+    async () => pharmacistReturnsApi.billItems(),
+    /valid numeric Bill ID/
+  )
+  await assert.rejects(
+    async () => pharmacistReturnsApi.billItems('abc'),
+    /valid numeric Bill ID/
+  )
+  await assert.rejects(
+    async () => pharmacistReturnsApi.billItems(0),
+    /valid numeric Bill ID/
+  )
+  await assert.rejects(
+    async () => pharmacistReturnsApi.billItems(-10),
+    /valid numeric Bill ID/
+  )
+})
+
+test('extractPatientDetailsFromLookup supports complete-history response with mobile and bill objects', () => {
+  const result = extractPatientDetailsFromLookup({
+    phone: '9876543210',
+    historyRes: {
+      data: {
+        patient: {
+          id: 55,
+          fullName: 'Anita Sharma',
+          mobile: '9876543210',
+          age: 29,
+          gender: 'Female',
+        },
+        bills: [
+          { id: 123, billNumber: 'BILL-123', netAmount: 320.5, paymentStatus: 'Paid' },
+        ],
+        prescriptions: [
+          { id: 901, billId: 124, totalAmount: 150, status: 'Dispensed' },
+        ],
+      },
+    },
+  })
+
+  assert.equal(result.found, true)
+  assert.equal(result.patient.name, 'Anita Sharma')
+  assert.equal(result.patient.phone, '9876543210')
+  assert.equal(result.patient.age, '29')
+  assert.equal(result.patient.gender, 'Female')
+  assert.deepEqual(result.bills.map((b) => b.billId), ['124', '123'])
 })
 

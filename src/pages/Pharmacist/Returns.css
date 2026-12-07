@@ -50,5 +50,10 @@
 .pr-notice { background: var(--pms-surface, white); border: 1px solid var(--pms-border, #dce4ec); padding: 12px; border-radius: 8px; }
 .pr-search { max-width: 350px; }
 .pr-empty { text-align: center; padding: 30px; }
+.pr-patient-card { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--pms-border, #dce4ec); border-radius: 10px; background: color-mix(in srgb, var(--pms-accent, #b33f68) 4%, var(--pms-surface, white)); display: grid; gap: 10px; }
+.pr-patient-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 13px; }
+.pr-patient-badge { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; background: color-mix(in srgb, var(--pms-accent, #b33f68) 12%, white); color: var(--pms-accent-strong, #76213e); font-size: 11px; font-weight: 700; }
+.pr-patient-bills { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+.pr-returns .pr-bill-pill { min-height: 30px; padding: 5px 10px; font-size: 12px; border-radius: 8px; }
 @media (max-width: 900px) { .pr-details { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pr-bottom { grid-template-columns: 1fr; gap: 16px; } }
 @media (max-width: 600px) { .pr-card { padding: 14px; } .pr-details { grid-template-columns: 1fr; } .pr-footer { align-items: stretch; } .pr-footer > button { width: 100%; } .pr-tabs a { margin-left: 0; } }

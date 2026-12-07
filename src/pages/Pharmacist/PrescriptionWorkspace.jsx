@@ -258,62 +258,102 @@ export default function PrescriptionWorkspace() {
 
   useEffect(() => {
     let active = true
+    const requestedRxId = params.get('rxId') || ''
+    const requestedDraftId = params.get('draftId') || ''
+
+    function applyLoadedRecord(record, { asPrescriptionId = '', asDraftId = '' } = {}) {
+      if (!record || typeof record !== 'object') return
+      const patientObj = record.patient && typeof record.patient === 'object' ? record.patient : {}
+      const mappedPatient = {
+        patientName: record.patientName || patientObj.patientName || patientObj.name || '',
+        patientId: record.publicPatientId || record.patientId || patientObj.id || '',
+        patientAge: record.patientAge != null ? String(record.patientAge) : (record.age != null ? String(record.age) : ''),
+        patientGender: record.patientGender || record.gender || patientObj.gender || '',
+        patientPhone: record.patientPhone || record.phoneNumber || record.phone || patientObj.patientPhone || patientObj.phone || '',
+        doctorName: record.doctorName || record.doctor || patientObj.doctorName || '',
+        prescriptionDate: String(record.prescriptionDate || record.createdAt || '').slice(0, 10) || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }),
+        notes: record.notes || '',
+      }
+      const rawMeds = Array.isArray(record.medicines)
+        ? record.medicines
+        : Array.isArray(record.items)
+          ? record.items
+          : Array.isArray(record.prescriptionItems)
+            ? record.prescriptionItems
+            : []
+      const mappedMeds = rawMeds.length > 0
+        ? rawMeds.map((m) => ({
+          ...newMedicine(),
+          medicineId: m.medicineId != null && Number.isInteger(Number(m.medicineId)) && Number(m.medicineId) > 0 ? Number(m.medicineId) : null,
+          instructions: m.instructions || '',
+          medicineName: m.medicineName || m.name || m.medicine?.name || '',
+          strength: m.strength || '',
+          quantity: m.remainingQuantity != null ? String(m.remainingQuantity) : (m.quantity != null ? String(m.quantity) : (m.prescribedQuantity != null ? String(m.prescribedQuantity) : '')),
+          unitPrice: m.unitPrice != null ? String(m.unitPrice) : (m.price != null ? String(m.price) : ''),
+          days: String(m.durationDays ?? m.days ?? '1'),
+          morning: m.morning != null ? String(m.morning) : '',
+          afternoon: m.afternoon != null ? String(m.afternoon) : '',
+          evening: m.evening != null ? String(m.evening) : '',
+        }))
+        : [newMedicine()]
+
+      change((current) => ({
+        ...current,
+        ...(asPrescriptionId ? { prescriptionId: String(asPrescriptionId) } : {}),
+        ...(asDraftId ? { draftId: String(asDraftId) } : {}),
+        patient: { ...current.patient, ...mappedPatient },
+        medicines: mappedMeds,
+      }))
+    }
+
     async function initWorkspace() {
       try {
-        const [draftsRes, medsList, strengthsRes] = await Promise.allSettled([
-          listDispensingDrafts(),
+        const [medsList, strengthsRes] = await Promise.allSettled([
           fetchAvailableMedicines(),
           listMedicineStrengths(),
         ])
         if (!active) return
-        if (draftsRes.status === 'fulfilled') {
-          const list = draftsRes.value?.data?.items || draftsRes.value?.data || draftsRes.value?.drafts || (Array.isArray(draftsRes.value) ? draftsRes.value : [])
-          if (Array.isArray(list) && list.length > 0 && !draft.prescriptionId && !draft.patient.patientName) {
+        if (requestedRxId) {
+          let rxDetail = null
+          try {
+            const res = await getDispensingPrescriptionDetails(requestedRxId)
+            rxDetail = res?.data?.prescription || res?.data || res?.prescription || res
+          } catch {
             try {
-              let latestDraft = list[0]
-              try {
-                const detail = await getDispensingDraft(latestDraft.draftId || latestDraft.id)
-                latestDraft = detail?.data ?? detail ?? latestDraft
-              } catch {}
-              if (!active) return
-              if (latestDraft?.id || latestDraft?.draftId) {
-                const dId = String(latestDraft.id || latestDraft.draftId)
-                const mappedPatient = {
-                  patientName: latestDraft.patientName || latestDraft.patient?.name || '',
-                  patientId: latestDraft.publicPatientId || latestDraft.patientId || latestDraft.patient?.id || '',
-                  patientAge: latestDraft.age ?? latestDraft.patientAge ?? '',
-                  patientGender: latestDraft.gender || latestDraft.patientGender || '',
-                  patientPhone: latestDraft.phoneNumber || latestDraft.patientPhone || latestDraft.phone || '',
-                  doctorName: latestDraft.doctorName || latestDraft.doctor || '',
-                  prescriptionDate: latestDraft.prescriptionDate ? String(latestDraft.prescriptionDate).slice(0, 10) : new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }),
-                  notes: latestDraft.notes || '',
-                }
-                const mappedMeds = Array.isArray(latestDraft.medicines) && latestDraft.medicines.length > 0
-                  ? latestDraft.medicines.map((m) => ({
-                    ...newMedicine(),
-                    medicineId: m.medicineId != null && Number.isInteger(Number(m.medicineId)) && Number(m.medicineId) > 0 ? Number(m.medicineId) : null,
-                    instructions: m.instructions || '',
-                    medicineName: m.medicineName || m.name || '',
-                    strength: m.strength || '',
-                    quantity: m.quantity != null ? String(m.quantity) : '',
-                    unitPrice: m.unitPrice != null ? String(m.unitPrice) : (m.price != null ? String(m.price) : ''),
-                    days: String(m.durationDays || m.days || '1'),
-                    morning: m.morning != null ? String(m.morning) : '',
-                    afternoon: m.afternoon != null ? String(m.afternoon) : '',
-                    evening: m.evening != null ? String(m.evening) : '',
-                  }))
-                  : [newMedicine()]
-
-                change((current) => ({
-                  ...current,
-                  draftId: dId,
-                  patient: { ...current.patient, ...mappedPatient },
-                  medicines: mappedMeds,
-                }))
-              }
+              const fallbackRes = await getPharmacyPrescription(requestedRxId)
+              rxDetail = fallbackRes?.data?.prescription || fallbackRes?.data || fallbackRes?.prescription || fallbackRes
             } catch {}
           }
+          if (!active) return
+          if (rxDetail) {
+            applyLoadedRecord(rxDetail, { asPrescriptionId: rxDetail.prescriptionId || rxDetail.id || requestedRxId })
+          }
+        } else if (requestedDraftId) {
+          try {
+            const detail = await getDispensingDraft(requestedDraftId)
+            const latestDraft = detail?.data ?? detail
+            if (!active) return
+            if (latestDraft?.id || latestDraft?.draftId) {
+              applyLoadedRecord(latestDraft, { asDraftId: latestDraft.id || latestDraft.draftId || requestedDraftId })
+            }
+          } catch {}
+        } else {
+          try {
+            const draftsRes = await listDispensingDrafts()
+            if (!active) return
+            const list = draftsRes?.data?.items || draftsRes?.data || draftsRes?.drafts || (Array.isArray(draftsRes) ? draftsRes : [])
+            if (Array.isArray(list) && list.length > 0 && !latest.current.prescriptionId && !latest.current.patient.patientName) {
+              const firstDraft = list[0]
+              const detail = await getDispensingDraft(firstDraft.draftId || firstDraft.id)
+              const latestDraft = detail?.data ?? detail
+              if (!active) return
+              if (latestDraft?.id || latestDraft?.draftId) {
+                applyLoadedRecord(latestDraft, { asDraftId: latestDraft.id || latestDraft.draftId })
+              }
+            }
+          } catch {}
         }
+
         const allMeds = medsList.status === 'fulfilled' && Array.isArray(medsList.value) ? medsList.value : []
         const apiStrengths = strengthsRes.status === 'fulfilled' ? strengthsRes.value : []
         if (allMeds.length > 0) {
@@ -403,6 +443,7 @@ export default function PrescriptionWorkspace() {
       }
       setNotice('Draft saved to server.')
       showToast('Draft saved successfully.')
+      window.dispatchEvent(new CustomEvent('pms:prescriptions-updated'))
     } catch (failure) {
       setError(failure.message || 'Unable to save draft.')
     } finally {
@@ -546,18 +587,14 @@ export default function PrescriptionWorkspace() {
         }
       }
 
-      const phoneParam = encodeURIComponent(current.patient?.patientPhone || '')
       if (current.billId) {
+        window.dispatchEvent(new CustomEvent('pms:prescriptions-updated'))
         showToast('Prescription dispensed and bill generated! Redirecting to Bills & Payments...')
-        navigate(`/pharmacist/bills?billId=${current.billId}${phoneParam ? `&phone=${phoneParam}` : ''}`)
+        navigate(`/pharmacist/bills?billId=${current.billId}`)
         return
       }
-      if (current.prescriptionId) {
-        showToast('Prescription saved! Redirecting to Bills & Payments...')
-        navigate(`/pharmacist/bills?rxId=${current.prescriptionId}${phoneParam ? `&phone=${phoneParam}` : ''}`)
-        return
-      }
-      navigate(`/pharmacist/bills${phoneParam ? `?phone=${phoneParam}` : ''}`)
+      window.dispatchEvent(new CustomEvent('pms:prescriptions-updated'))
+      navigate('/pharmacist/bills')
     } catch (failure) {
       const msg = failure.message || 'Unable to prepare this prescription for payment.'
       setError(msg)

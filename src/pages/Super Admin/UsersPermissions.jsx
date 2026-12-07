@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { assignPharmacyAdminRole, getPharmacyAdminRole, getSuperAdminRolePermissions, listPharmacyAdmins, listSuperAdminRoles, updateSuperAdminRolePermissions } from '../../config/api'
 import { useToast } from '../../components/ToastProvider'
-import { PERMISSION_ACTIONS, emptyPermissions, normalizePermissions } from '../../config/permissions'
+import { PERMISSION_ACTIONS, emptyPermissions, normalizePermissionKey, normalizePermissions } from '../../config/permissions'
 import SidebarIcon from '../../components/SidebarIcon'
 import { adminNavigation } from '../Admin/adminNavigation'
 import SuperAdminSidebar from './SuperAdminSidebar'
@@ -86,7 +86,28 @@ const VALID_BACKEND_MODULES = [
   'Settings',
 ]
 
-function permissionPayload(permissions) {
+const EXTRA_ADMIN_MODULES = ['Roles & Permissions', 'Notifications']
+const UNSUPPORTED_MODULES_KEY = 'pms_backend_unsupported_admin_modules'
+
+function readUnsupportedBackendModules() {
+  try {
+    const raw = localStorage.getItem(UNSUPPORTED_MODULES_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function writeUnsupportedBackendModules(modules) {
+  try {
+    localStorage.setItem(UNSUPPORTED_MODULES_KEY, JSON.stringify(modules))
+  } catch {
+    // Ignore localStorage quota/availability errors
+  }
+}
+
+function permissionPayload(permissions, extraModules = []) {
   const normalized = normalizePermissions(permissions, MODULES)
 
   // Merge Pharmacies into Branches so pharmacy permissions are preserved
@@ -104,8 +125,9 @@ function permissionPayload(permissions) {
 
   const modulePermissions = []
   const seen = new Set()
+  const modulesToSend = [...VALID_BACKEND_MODULES, ...extraModules]
 
-  VALID_BACKEND_MODULES.forEach((mod) => {
+  modulesToSend.forEach((mod) => {
     const key = mod.toLowerCase()
     if (seen.has(key) || key === 'cms integration' || key === 'cms') return
     seen.add(key)
@@ -230,7 +252,7 @@ export default function UsersPermissions() {
     return () => window.clearTimeout(timeoutId)
   }, [success])
 
-  async function loadRolePermissions(targetId, adminEmail) {
+  async function loadRolePermissions(targetId, adminEmail, preservedPerms = null, acceptedExtras = null) {
     if (!targetId) {
       setPermissions(EMPTY_PERMISSIONS)
       return
@@ -257,6 +279,25 @@ export default function UsersPermissions() {
         const normalized = normalizePermissions(cleanSrc, MODULES)
         if (normalized.Branches) {
           normalized.Pharmacies = { ...normalized.Branches }
+        }
+        const fallbackPerms = preservedPerms || cached
+        if (fallbackPerms) {
+          const serverKeys = new Set(
+            (Array.isArray(cleanSrc)
+              ? cleanSrc.map((item) => item?.module || item?.Module || item?.name || item?.key)
+              : Object.keys(cleanSrc || {})
+            ).map((k) => normalizePermissionKey(k))
+          )
+          const unsupported = new Set(readUnsupportedBackendModules().map((m) => normalizePermissionKey(m)))
+          EXTRA_ADMIN_MODULES.forEach((extraMod) => {
+            const extraKey = normalizePermissionKey(extraMod)
+            const rejectedByPut = Array.isArray(acceptedExtras)
+              ? !acceptedExtras.includes(extraMod)
+              : unsupported.has(extraKey)
+            if ((rejectedByPut || !serverKeys.has(extraKey)) && fallbackPerms[extraMod]) {
+              normalized[extraMod] = { ...fallbackPerms[extraMod] }
+            }
+          })
         }
         delete normalized['CMS Integration']
         delete normalized['cms integration']
@@ -454,8 +495,32 @@ export default function UsersPermissions() {
 
     // 4. Save to backend API
     try {
-      const payload = permissionPayload(localSavedPermissions)
-      await updateSuperAdminRolePermissions(selectedAdminId, payload)
+      const extraAttempts = [
+        ['Roles & Permissions', 'Notifications'],
+        ['Notifications'],
+        ['Roles & Permissions'],
+        [],
+      ]
+      let acceptedExtras = []
+      let saved = false
+      for (let i = 0; i < extraAttempts.length; i += 1) {
+        const candidateExtras = extraAttempts[i]
+        try {
+          const payload = permissionPayload(localSavedPermissions, candidateExtras)
+          await updateSuperAdminRolePermissions(selectedAdminId, payload)
+          acceptedExtras = candidateExtras
+          saved = true
+          break
+        } catch (err) {
+          const isUnsupportedModuleError = err?.status === 400 || err?.status === 422 || /invalid|unknown|unsupported|module/i.test(String(err?.message || ''))
+          if (!isUnsupportedModuleError || i === extraAttempts.length - 1) {
+            throw err
+          }
+        }
+      }
+      if (saved) {
+        writeUnsupportedBackendModules(EXTRA_ADMIN_MODULES.filter((m) => !acceptedExtras.includes(m)))
+      }
 
       if (selectedRoleId) {
         await assignPharmacyAdminRole(selectedAdminId, { roleId: selectedRoleId }).catch(() => null)
@@ -467,7 +532,7 @@ export default function UsersPermissions() {
       showToast(successMsg, 'success')
 
       // Refresh permissions from GET API with latest server response
-      await loadRolePermissions(selectedAdminId, adminEmail)
+      await loadRolePermissions(selectedAdminId, adminEmail, localSavedPermissions, acceptedExtras)
     } catch (requestError) {
       console.error('Backend savePermissions error:', requestError)
       const errorMsg = requestError?.message || `Failed to save permissions for ${adminName}.`

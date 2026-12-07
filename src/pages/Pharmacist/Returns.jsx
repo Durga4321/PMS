@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { FiPlus, FiRefreshCw, FiRotateCcw, FiTrash2 } from 'react-icons/fi'
-import { getPharmacistAssignedBranch, pharmacistReturnsApi } from '../../config/api'
+import { getPatientCompleteHistory, pharmacistReturnsApi } from '../../config/api'
 import PharmacistLayout from './PharmacistLayout'
 import { useToast } from '../../components/ToastProvider'
 import { confirmAction } from '../../components/confirmAction'
 import {
+  extractPatientDetailsFromLookup,
   formatConditionLabel,
   isReturnApproved,
   matchingReturnMedicine,
   medicineIdentity,
   medicineOptions,
   newReturnLine,
+  normalizeReturnPhone,
   parseReturnOptions,
   patientReturnPayload,
   returnList,
@@ -76,8 +78,10 @@ export default function Returns() {
   const [historyPage, setHistoryPage] = useState(1)
   const [historyTotalCount, setHistoryTotalCount] = useState(null)
 
-  const [form, setForm] = useState({ patientName: '', billId: '', reason: '', notes: '', verified: false })
-  const [billStatus, setBillStatus] = useState({ checking: false, verified: false, error: '', patientName: '', bill: null })
+  const [form, setForm] = useState({ patientName: '', billId: '', reason: '', patientPhone: '', notes: '', verified: false })
+  const [billStatus, setBillStatus] = useState({ checking: false, verified: false, error: '', patientName: '', patientPhone: '', bill: null })
+  const [phoneLookup, setPhoneLookup] = useState({ checking: false, patient: null, bills: [], searchedPhone: '', notFound: false, error: '' })
+  const phoneLookupAbortRef = useRef(null)
   const [lines, setLines] = useState(() => [newReturnLine()])
   const latestLines = useRef(lines)
   const lookupAbortRef = useRef(null)
@@ -93,7 +97,7 @@ export default function Returns() {
   const medicines = medicineOptions(inventory)
   const visibleLinePage = Math.min(linePage, Math.max(0, Math.ceil(lines.length / 3) - 1))
   const filteredHistory = history.filter((row) =>
-    [row.patientName, row.medicineName, row.medicine?.name, row.billId, row.returnId, row.id].some((value) =>
+    [row.patientName, row.patientPhone, row.medicineName, row.medicine?.name, row.billId, row.returnId, row.id].some((value) =>
       String(value ?? '').toLowerCase().includes(search.toLowerCase())
     )
   )
@@ -268,10 +272,14 @@ export default function Returns() {
     await handleBillLookup(form.billId)
   }
 
+  function normalizePhoneDigits(raw) {
+    return normalizeReturnPhone(raw)
+  }
+
   async function handleBillLookup(billIdVal) {
     const rawBillId = String(billIdVal || '').trim()
     if (!rawBillId) {
-      setBillStatus({ checking: false, verified: false, error: '', patientName: '', bill: null })
+      setBillStatus({ checking: false, verified: false, error: '', patientName: '', patientPhone: '', bill: null })
       setInventory([])
       setBatches({})
       setInventoryError('')
@@ -280,7 +288,7 @@ export default function Returns() {
 
     const billNum = Number(rawBillId)
     if (!/^\d+$/.test(rawBillId) || !Number.isInteger(billNum) || billNum <= 0) {
-      setBillStatus({ checking: false, verified: false, error: 'Please enter a valid numeric Bill ID.', patientName: '', bill: null })
+      setBillStatus({ checking: false, verified: false, error: 'Please enter a valid numeric Bill ID.', patientName: '', patientPhone: '', bill: null })
       setInventory([])
       setBatches({})
       return
@@ -296,52 +304,105 @@ export default function Returns() {
     setInventoryError('')
 
     try {
-      const assigned = getPharmacistAssignedBranch()
-      const branchId = assigned?.branchId || assigned?.id || undefined
-      const response = await pharmacistReturnsApi.eligibleMedicines(
-        {
-          billId: billNum,
-          ...(branchId ? { branchId } : {}),
-        },
-        { signal: controller.signal }
-      )
+      const response = await pharmacistReturnsApi.billItems(billNum, { signal: controller.signal })
 
-      const billData = response?.data || response
+      const billData = response?.data ?? response
       const items = returnList(billData)
       const pName =
         billData?.patientName ||
         billData?.patient?.name ||
+        billData?.patient?.fullName ||
+        billData?.bill?.patientName ||
         (items.length ? items[0]?.patientName || items[0]?.patient?.name : '') ||
         ''
-      if (pName && !form.patientName) {
-        setForm((prev) => ({ ...prev, patientName: pName }))
+      const pPhone = normalizePhoneDigits(
+        billData?.patientPhone ||
+        billData?.mobile ||
+        billData?.phoneNumber ||
+        billData?.phone ||
+        billData?.bill?.patientPhone ||
+        billData?.bill?.mobile ||
+        billData?.patient?.patientPhone ||
+        billData?.patient?.mobile ||
+        billData?.patient?.phone ||
+        (items.length ? items[0]?.patientPhone || items[0]?.mobile || items[0]?.patient?.patientPhone || items[0]?.patient?.mobile : '') ||
+        ''
+      )
+
+      if (pName || pPhone) {
+        setForm((prev) => ({
+          ...prev,
+          patientName: !prev.patientName || prev.patientName === billStatus.patientName ? (pName || prev.patientName) : prev.patientName,
+          patientPhone: !prev.patientPhone || prev.patientPhone === billStatus.patientPhone ? (pPhone || prev.patientPhone) : prev.patientPhone,
+        }))
       }
 
       // Group batches by medicine ID
       const batchMap = {}
       for (const item of items) {
-        const mId = String(medicineIdentity(item))
-        if (!mId) continue
+        const rawMedId = medicineIdentity(item)
+        if (rawMedId == null || rawMedId === '') continue
+        const mId = String(rawMedId)
         if (!batchMap[mId]) batchMap[mId] = []
         const retQty =
           item.returnableQuantity ??
+          item.remainingReturnableQuantity ??
+          item.eligibleQuantity ??
+          item.availableReturnQuantity ??
+          item.maxReturnableQuantity ??
           (item.soldQuantity != null && item.returnedQuantity != null
-            ? item.soldQuantity - item.returnedQuantity
-            : item.quantity)
-        const batchNum = item.originalBatch || item.batchNumber || item.batchNo || ''
+            ? Math.max(0, Number(item.soldQuantity) - Number(item.returnedQuantity))
+            : (item.dispensedQuantity != null && item.returnedQuantity != null
+              ? Math.max(0, Number(item.dispensedQuantity) - Number(item.returnedQuantity))
+              : item.quantity))
+        const batchNum = String(item.originalBatch || item.batchNumber || item.batchNo || item.batch?.batchNumber || '').trim()
         batchMap[mId].push({
+          ...item,
           batchId: item.batchId ?? item.id ?? '',
           batchNumber: batchNum,
           originalBatch: batchNum,
           returnableQuantity: retQty != null && Number.isFinite(Number(retQty)) ? Number(retQty) : null,
           expiryDate: item.expiryDate || item.expiry || '',
-          ...item,
         })
+      }
+
+      const prevBillKey = String(billStatus?.bill?.billId ?? billStatus?.bill?.id ?? '')
+      if (prevBillKey && prevBillKey !== String(billNum)) {
+        const defaultCond = conditions[0]?.value || 'EligibleForRestocking'
+        changeLines([newReturnLine(defaultCond)])
+        setMedicineSearch({})
+        setLinePage(0)
       }
 
       setInventory(items)
       setBatches(batchMap)
-      setBillStatus({ checking: false, verified: true, error: '', patientName: pName, bill: billData })
+      setBillStatus({
+        checking: false,
+        verified: true,
+        error: '',
+        patientName: pName,
+        patientPhone: pPhone,
+        bill: typeof billData === 'object' && !Array.isArray(billData) ? { billId: billNum, ...billData } : { billId: billNum, items },
+      })
+      if (pPhone && pPhone.length === 10 && phoneLookup.searchedPhone !== pPhone) {
+        handlePhoneLookup(pPhone, { autoFillBill: false })
+      } else if (pName || pPhone) {
+        setPhoneLookup((prev) =>
+          prev.searchedPhone && prev.searchedPhone === pPhone && prev.patient
+            ? prev
+            : {
+                ...prev,
+                searchedPhone: pPhone || prev.searchedPhone,
+                notFound: false,
+                error: '',
+                patient: {
+                  ...(prev.patient || {}),
+                  name: pName || prev.patient?.name || 'Patient',
+                  phone: pPhone || prev.patient?.phone || '',
+                },
+              }
+        )
+      }
     } catch (failure) {
       if (isAbortError(failure)) return
       setInventory([])
@@ -362,7 +423,84 @@ export default function Returns() {
       } else {
         userMsg = msg || 'Unable to verify the bill.'
       }
-      setBillStatus({ checking: false, verified: false, error: userMsg, patientName: '', bill: null })
+      setBillStatus({ checking: false, verified: false, error: userMsg, patientName: '', patientPhone: '', bill: null })
+    }
+  }
+
+  async function handlePhoneLookup(phoneVal, { autoFillBill = true } = {}) {
+    const digits = normalizePhoneDigits(phoneVal)
+    if (digits.length !== 10) {
+      if (phoneLookupAbortRef.current) {
+        phoneLookupAbortRef.current.abort()
+      }
+      setPhoneLookup({ checking: false, patient: null, bills: [], searchedPhone: '', notFound: false, error: '' })
+      return
+    }
+
+    if (phoneLookupAbortRef.current) {
+      phoneLookupAbortRef.current.abort()
+    }
+    const controller = new AbortController()
+    phoneLookupAbortRef.current = controller
+
+    setPhoneLookup((prev) => ({
+      checking: true,
+      patient: prev.searchedPhone === digits ? prev.patient : null,
+      bills: prev.searchedPhone === digits ? prev.bills : [],
+      searchedPhone: digits,
+      notFound: false,
+      error: '',
+    }))
+
+    try {
+      const historyRes = await getPatientCompleteHistory(digits, { signal: controller.signal })
+      if (controller.signal.aborted) return
+
+      const extracted = extractPatientDetailsFromLookup({
+        phone: digits,
+        historyRes,
+      })
+
+      setPhoneLookup({
+        checking: false,
+        patient: extracted.patient,
+        bills: extracted.bills,
+        searchedPhone: digits,
+        notFound: !extracted.found,
+        error: '',
+      })
+
+      setForm((prev) => ({
+        ...prev,
+        patientName: extracted.patient?.name || '',
+      }))
+
+      if (autoFillBill && !String(form.billId || '').trim() && extracted.bills.length === 1) {
+        const matchedBillId = extracted.bills[0].billId
+        setForm((prev) => ({
+          ...prev,
+          billId: matchedBillId,
+          patientName: extracted.patient?.name || prev.patientName || '',
+        }))
+        await handleBillLookup(matchedBillId)
+      }
+    } catch (err) {
+      if (isAbortError(err)) return
+      const status = err?.status || err?.response?.status
+      const msg = String(err?.message || '')
+      if (status === 404 || /not found/i.test(msg)) {
+        setPhoneLookup({ checking: false, patient: null, bills: [], searchedPhone: digits, notFound: true, error: '' })
+        return
+      }
+      const classified = classifyError(err, 'Unable to fetch patient details.')
+      setPhoneLookup({
+        checking: false,
+        patient: null,
+        bills: [],
+        searchedPhone: digits,
+        notFound: false,
+        error: classified?.message || 'Unable to fetch patient details.',
+      })
     }
   }
 
@@ -400,6 +538,12 @@ export default function Returns() {
     if (working.current) return
     setError('')
     setNotice('')
+
+    const phoneDigits = normalizePhoneDigits(form.patientPhone)
+    if (!/^\d{10}$/.test(phoneDigits)) {
+      setError('Patient phone number is required and must be exactly 10 digits.')
+      return
+    }
 
     let payload
     try {
@@ -532,8 +676,9 @@ export default function Returns() {
                   onClick={() => {
                     const defaultCond = conditions[0]?.value || 'EligibleForRestocking'
                     changeLines([newReturnLine(defaultCond)])
-                    setForm({ patientName: '', billId: '', reason: '', notes: '', verified: false })
-                    setBillStatus({ checking: false, verified: false, error: '', patientName: '', bill: null })
+                    setForm({ patientName: '', billId: '', reason: '', patientPhone: '', notes: '', verified: false })
+                    setBillStatus({ checking: false, verified: false, error: '', patientName: '', patientPhone: '', bill: null })
+                    setPhoneLookup({ checking: false, patient: null, bills: [], searchedPhone: '', notFound: false, error: '' })
                     setInventory([])
                     setBatches({})
                     setNotice('')
@@ -567,18 +712,45 @@ export default function Returns() {
             <fieldset disabled={busy || completed}>
               <div className="pr-details">
                 <label>
-                  Patient / Customer Name
+                  Patient Phone Number *
                   <input
-                    value={form.patientName}
-                    maxLength={150}
-                    onChange={(event) => setForm((current) => ({ ...current, patientName: event.target.value }))}
-                    placeholder="Optional"
+                    required
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={form.patientPhone}
+                    onBlur={(event) => {
+                      const digits = normalizePhoneDigits(event.target.value)
+                      if (digits.length === 10 && phoneLookup.searchedPhone !== digits) {
+                        handlePhoneLookup(digits)
+                      }
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault()
+                        handlePhoneLookup(form.patientPhone)
+                      }
+                    }}
+                    onChange={(event) => {
+                      const digits = event.target.value.replace(/\D/g, '').slice(0, 10)
+                      setForm((current) => ({ ...current, patientPhone: digits }))
+                      if (digits.length === 10) {
+                        handlePhoneLookup(digits)
+                      } else {
+                        if (phoneLookupAbortRef.current) {
+                          phoneLookupAbortRef.current.abort()
+                        }
+                        if (phoneLookup.patient || phoneLookup.bills.length || phoneLookup.notFound || phoneLookup.checking || phoneLookup.error) {
+                          setPhoneLookup({ checking: false, patient: null, bills: [], searchedPhone: '', notFound: false, error: '' })
+                        }
+                      }
+                    }}
+                    placeholder="Enter 10-digit phone number"
                   />
                 </label>
                 <label>
-                  Original Bill ID *
+                  Original Bill ID
                   <input
-                    required
                     value={form.billId}
                     disabled={lines.some((row) => row.returnId)}
                     onBlur={(event) => handleBillLookup(event.target.value)}
@@ -592,7 +764,7 @@ export default function Returns() {
                       const val = event.target.value
                       setForm((current) => ({ ...current, billId: val }))
                       if (!val.trim()) {
-                        setBillStatus({ checking: false, verified: false, error: '', patientName: '', bill: null })
+                        setBillStatus({ checking: false, verified: false, error: '', patientName: '', patientPhone: '', bill: null })
                         setInventory([])
                         setBatches({})
                       }
@@ -626,6 +798,73 @@ export default function Returns() {
                   </select>
                 </label>
               </div>
+
+              {phoneLookup.checking || phoneLookup.patient || phoneLookup.bills.length > 0 || phoneLookup.notFound || phoneLookup.error ? (
+                <div className="pr-patient-card" role="region" aria-label="Patient details">
+                  {phoneLookup.checking ? (
+                    <small className="pr-hint" style={{ margin: 0 }}>Fetching patient details for {phoneLookup.searchedPhone}...</small>
+                  ) : phoneLookup.error ? (
+                    <small className="pr-error" role="alert" style={{ margin: 0, padding: '6px 8px' }}>
+                      {phoneLookup.error}
+                    </small>
+                  ) : phoneLookup.notFound ? (
+                    <small className="pr-hint" style={{ margin: 0 }}>
+                      No patient record or bills found for {phoneLookup.searchedPhone}. You can enter an Original Bill ID manually.
+                    </small>
+                  ) : (
+                    <>
+                      <div className="pr-patient-meta">
+                        <span className="pr-patient-badge">Patient Details</span>
+                        <strong>{phoneLookup.patient?.name || 'Patient'}</strong>
+                        {phoneLookup.patient?.phone ? <span>Phone: {phoneLookup.patient.phone}</span> : null}
+                        {phoneLookup.patient?.age ? (
+                          <span>
+                            Age: {phoneLookup.patient.age} yrs
+                            {phoneLookup.patient?.gender ? ` · ${phoneLookup.patient.gender}` : ''}
+                          </span>
+                        ) : phoneLookup.patient?.gender ? (
+                          <span>Gender: {phoneLookup.patient.gender}</span>
+                        ) : null}
+                      </div>
+                      {phoneLookup.bills.length > 0 ? (
+                        <div className="pr-patient-bills">
+                          <strong>Patient Bills:</strong>
+                          {phoneLookup.bills.map((b) => {
+                            const isSelected = String(form.billId) === String(b.billId)
+                            const amtLabel =
+                              b.totalAmount != null && Number.isFinite(Number(b.totalAmount))
+                                ? ` · ₹${Number(b.totalAmount).toFixed(2)}`
+                                : ''
+                            return (
+                              <button
+                                key={b.billId}
+                                type="button"
+                                className={`pr-bill-pill ${isSelected ? 'pr-primary' : ''}`}
+                                onClick={() => {
+                                  setForm((prev) => ({
+                                    ...prev,
+                                    billId: b.billId,
+                                    patientName: prev.patientName || b.patientName || phoneLookup.patient?.name || '',
+                                  }))
+                                  handleBillLookup(b.billId)
+                                }}
+                              >
+                                Bill #{b.billId}
+                                {amtLabel}
+                                {b.status ? ` (${b.status})` : ''}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      ) : (
+                        <small className="pr-hint" style={{ margin: 0 }}>
+                          No bills matched automatically. Enter Original Bill ID to load medicines eligible for return.
+                        </small>
+                      )}
+                    </>
+                  )}
+                </div>
+              ) : null}
 
               <div className="pr-lines-heading">
                 <h3>Returned Medicines</h3>
