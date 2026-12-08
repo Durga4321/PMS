@@ -23,4 +23,10 @@ public interface IEmailService
         string recipientName,
         string temporaryPassword,
         string loginUrl);
+
+    Task SendDemoVideoEmailAsync(
+        string recipientEmail,
+        string recipientName,
+        string pharmacyName,
+        string videoUrl);
 }

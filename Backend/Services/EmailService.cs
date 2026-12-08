@@ -17,6 +17,47 @@ public sealed class EmailService : IEmailService
         _logger = logger;
     }
 
+    public async Task SendDemoVideoEmailAsync(
+        string recipientEmail, string recipientName, string pharmacyName, string videoUrl)
+    {
+        if (string.IsNullOrWhiteSpace(videoUrl))
+            throw new ArgumentException("Demo video URL is required.", nameof(videoUrl));
+
+        var safeName = WebUtility.HtmlEncode(recipientName);
+        var safePharmacy = WebUtility.HtmlEncode(pharmacyName);
+        var safeVideoUrl = WebUtility.HtmlEncode(videoUrl);
+
+        var message = new MimeMessage
+        {
+            Subject = "Your PMS Pharmacy Demo Video",
+            Body = new TextPart("html")
+            {
+                Text = $$"""
+                    <!DOCTYPE html>
+                    <html lang="en">
+                    <head>
+                        <meta charset="utf-8" />
+                        <meta name="viewport" content="width=device-width, initial-scale=1" />
+                    </head>
+                    <body style="margin:0;padding:24px;background-color:#f3f4f6;font-family:Arial,sans-serif;color:#111827;">
+                        <div style="max-width:600px;margin:0 auto;padding:32px;background-color:#ffffff;border-radius:10px;border:1px solid #e5e7eb;">
+                            <h2 style="margin:0 0 12px;color:#0f766e;">PMS Product Demo</h2>
+                            <p style="margin:0 0 16px;line-height:1.6;">Hi {{safeName}}, thank you for requesting a demo for <strong>{{safePharmacy}}</strong>.</p>
+                            <p style="margin:0 0 20px;line-height:1.6;">You can watch the full Pharmacy Management System walkthrough using the link below:</p>
+                            <p style="margin:0 0 24px;">
+                                <a href="{{safeVideoUrl}}" style="display:inline-block;padding:12px 20px;background-color:#0f766e;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold;">Watch Demo Video</a>
+                            </p>
+                            <p style="margin:0;font-size:13px;color:#6b7280;word-break:break-all;">Direct link: {{safeVideoUrl}}</p>
+                        </div>
+                    </body>
+                    </html>
+                    """
+            }
+        };
+
+        await SendEmailAsync(recipientEmail, recipientName, message);
+    }
+
     public async Task SendPasswordResetOtpAsync(string recipientEmail, string recipientName, string otp)
     {
         if (string.IsNullOrWhiteSpace(otp))

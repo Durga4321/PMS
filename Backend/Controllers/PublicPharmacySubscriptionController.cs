@@ -6,6 +6,7 @@ using AuthDemo.Data;
 using AuthDemo.DTOs;
 using AuthDemo.Models;
 using AuthDemo.Services;
+using AuthDemo.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -20,6 +21,8 @@ public sealed class PublicPharmacySubscriptionController(
     AppDbContext db,
     PharmacySubscriptionCashfree gateway,
     PharmacySubscriptionProvisioningService provisioning,
+    IEmailService emailService,
+    IConfiguration configuration,
     ILogger<PublicPharmacySubscriptionController> logger) : ControllerBase
 {
     [HttpGet("pharmacy-subscription-plans")]
@@ -322,6 +325,87 @@ public sealed class PublicPharmacySubscriptionController(
             email = result.Email,
             temporaryPassword = result.TemporaryPassword,
             loginUrl = result.LoginUrl
+        });
+    }
+
+    [EnableRateLimiting("PublicSubscriptionWrites")]
+    [HttpPost("demo-requests")]
+    public async Task<IActionResult> SubmitDemoRequest(PublicDemoRequestDto input, CancellationToken ct)
+    {
+        var pharmacyName = input.PharmacyName.Trim();
+        if (pharmacyName.Length < 2)
+            return BadRequest(new { message = "Enter a pharmacy name with at least two characters." });
+
+        var normalizedEmail = input.Email.Trim().ToLowerInvariant();
+        var fullName = input.FullName.Trim();
+        var videoUrl = (configuration["Demo:VideoUrl"] ?? configuration["DemoSettings:VideoUrl"] ?? string.Empty).Trim();
+
+        var dedupeWindow = DateTime.UtcNow.AddHours(-24);
+        var existing = await db.PharmacySubscriptionRequests.AsNoTracking()
+            .Where(x => x.Status == "DemoRequest" && x.Email == normalizedEmail && x.CreatedAt >= dedupeWindow)
+            .OrderByDescending(x => x.Id)
+            .FirstOrDefaultAsync(ct);
+
+        if (existing is not null)
+        {
+            return Ok(new
+            {
+                requestId = existing.Id,
+                id = existing.Id,
+                status = existing.Status,
+                duplicate = true,
+                deliveryStatus = string.IsNullOrWhiteSpace(videoUrl) ? "SkippedNoVideoUrl" : "AlreadySent",
+                emailSent = !string.IsNullOrWhiteSpace(videoUrl),
+                videoUrl
+            });
+        }
+
+        var demoRequest = new PharmacySubscriptionRequest
+        {
+            PlanId = 0,
+            PlanName = "Demo Request",
+            QuotedAmountPaise = 0,
+            BillingIntervalMonths = 0,
+            FullName = fullName,
+            PharmacyName = pharmacyName,
+            Email = normalizedEmail,
+            Phone = input.Phone.Trim(),
+            City = input.City?.Trim(),
+            BranchCount = input.BranchCount,
+            Message = input.Message?.Trim(),
+            Status = "DemoRequest",
+            CreatedAt = DateTime.UtcNow
+        };
+
+        db.PharmacySubscriptionRequests.Add(demoRequest);
+        await db.SaveChangesAsync(ct);
+
+        var emailSent = false;
+        var deliveryStatus = "SkippedNoVideoUrl";
+        if (!string.IsNullOrWhiteSpace(videoUrl))
+        {
+            try
+            {
+                await emailService.SendDemoVideoEmailAsync(normalizedEmail, fullName, pharmacyName, videoUrl);
+                emailSent = true;
+                deliveryStatus = "Sent";
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Failed to send demo video email for request {RequestId} to {Email}", demoRequest.Id, normalizedEmail);
+                deliveryStatus = "Failed";
+            }
+        }
+
+        return StatusCode(201, new
+        {
+            requestId = demoRequest.Id,
+            id = demoRequest.Id,
+            status = demoRequest.Status,
+            duplicate = false,
+            deliveryStatus,
+            emailSent,
+            videoUrl
         });
     }
 

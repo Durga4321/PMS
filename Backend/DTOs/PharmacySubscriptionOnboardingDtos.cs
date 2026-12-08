@@ -68,6 +68,17 @@ public sealed class VerifyPharmacyCheckoutRequest
     [Required, RegularExpression("^[A-Fa-f0-9]{64}$")] public string ReturnToken { get; init; } = "";
 }
 
+public sealed class PublicDemoRequestDto
+{
+    [Required, StringLength(150)] public string FullName { get; init; } = "";
+    [Required, StringLength(200, MinimumLength = 2)] public string PharmacyName { get; init; } = "";
+    [Required, EmailAddress, StringLength(256)] public string Email { get; init; } = "";
+    [Required, Phone, StringLength(20)] public string Phone { get; init; } = "";
+    [StringLength(100)] public string? City { get; init; }
+    [Range(1, int.MaxValue)] public int? BranchCount { get; init; }
+    [StringLength(2000)] public string? Message { get; init; }
+}
+
 internal static class PharmacyPublicPlanPricing
 {
     public static long? AnnualAmountPaise(PharmacySubscriptionPlan plan) =>

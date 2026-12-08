@@ -4923,6 +4923,36 @@ export const acceptSubscriptionInvitation = (payload, options = {}) =>
     ...options,
   })
 
+// 4a. Public: Request demo video link
+// POST /api/public/demo-requests
+export const submitPublicDemoRequest = (payload, options = {}) =>
+  request('public/demo-requests', {
+    publicRequest: true,
+    method: 'POST',
+    body: JSON.stringify(apiPayload(payload)),
+    ...options,
+  })
+
+// 4b. Public: Create Cashfree checkout order for self-serve subscription
+// POST /api/public/pharmacy-subscriptions/checkout
+export const createPublicSubscriptionCheckout = (payload, options = {}) =>
+  request('public/pharmacy-subscriptions/checkout', {
+    publicRequest: true,
+    method: 'POST',
+    body: JSON.stringify(apiPayload(payload)),
+    ...options,
+  })
+
+// 4c. Public: Verify Cashfree checkout order and provision account
+// POST /api/public/pharmacy-subscriptions/checkout/verify
+export const verifyPublicSubscriptionCheckout = (payload, options = {}) =>
+  request('public/pharmacy-subscriptions/checkout/verify', {
+    publicRequest: true,
+    method: 'POST',
+    body: JSON.stringify(apiPayload(payload)),
+    ...options,
+  })
+
 // 5. Super Admin: List subscription requests
 // GET /api/pharmacy-super-admin/subscription-requests
 export const listSuperAdminSubscriptionRequests = (params = {}, options = {}) =>
