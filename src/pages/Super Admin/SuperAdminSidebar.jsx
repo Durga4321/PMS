@@ -1,8 +1,14 @@
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { superAdminNavigation } from '../../components/superAdminNavigation'
 import { useNotificationCount } from '../../services/notificationManager'
 import './SuperAdminSidebar.css'
+
+const SuperAdminSidebarUnreadBadge = memo(function SuperAdminSidebarUnreadBadge() {
+  const unreadCount = useNotificationCount('superAdmin')
+  if (unreadCount <= 0) return null
+  return <span className="sidebar-unread-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>
+})
 
 function getStoredAppName() {
   try {
@@ -17,31 +23,10 @@ function getStoredAppName() {
   return 'PMS'
 }
 
-function readStoredUser() {
-  const value = sessionStorage.getItem('superAdminUser') || localStorage.getItem('superAdminUser')
-  if (!value) return {}
-  try {
-    return JSON.parse(value)
-  } catch {
-    return { email: value }
-  }
-}
-
-function initials(value) {
-  const text = String(value || '').trim()
-  if (!text) return 'SA'
-  const parts = text.split(/\s+/).filter(Boolean)
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
-  return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
-}
-
 function SuperAdminSidebar({ activeLabel = '' }) {
   const navigate = useNavigate()
   const location = useLocation()
-  const user = readStoredUser()
-  const name = user?.name || user?.fullName || user?.email || 'Super Admin'
   const [appName, setAppName] = useState(getStoredAppName)
-  const unreadCount = useNotificationCount('superAdmin')
 
   useEffect(() => {
     function handleSettings(e) {
@@ -92,9 +77,7 @@ function SuperAdminSidebar({ activeLabel = '' }) {
                 {icon}
               </span>
               <span className="nav-label">{label}</span>
-              {isNotification && unreadCount > 0 ? (
-                <span className="sidebar-unread-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>
-              ) : null}
+              {isNotification ? <SuperAdminSidebarUnreadBadge /> : null}
             </button>
           )
         })}
@@ -104,4 +87,4 @@ function SuperAdminSidebar({ activeLabel = '' }) {
   )
 }
 
-export default SuperAdminSidebar
+export default memo(SuperAdminSidebar)

@@ -291,6 +291,7 @@
 .user-profile-dropdown {
   position: absolute;
   right: 0;
+<<<<<<< HEAD
   left: auto;
   top: calc(100% + 8px);
   width: 100%;
@@ -301,6 +302,16 @@
   background: #ffffff;
   border: 1px solid #e2e8f0;
   box-shadow: 0 14px 32px rgba(15, 23, 42, 0.13);
+=======
+  top: calc(100% + 10px);
+  width: 275px;
+  max-width: calc(100vw - 20px);
+  padding: 10px;
+  border-radius: 18px;
+  background: #ffffff;
+  border: 1.5px solid #fecdd3;
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.16);
+>>>>>>> upstream/main
   z-index: 2000;
   box-sizing: border-box;
   overflow: hidden;
@@ -315,10 +326,21 @@
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
+<<<<<<< HEAD
   background: linear-gradient(135deg, #f0f7ff 0%, #f8fafc 100%);
   border: 1px solid #dbeafe;
   border-radius: 10px;
   margin-bottom: 6px;
+=======
+  background: linear-gradient(
+    135deg,
+    #e6f7f5 0%,
+    #f0fdfa 100%
+  );
+  border: 1px solid rgba(20, 184, 166, 0.25);
+  border-radius: 14px;
+  margin-bottom: 8px;
+>>>>>>> upstream/main
   width: 100%;
   text-align: left;
   cursor: pointer;
@@ -326,35 +348,52 @@
   font-family: inherit;
   box-sizing: border-box;
   transition:
-    background 0.16s ease,
-    box-shadow 0.16s ease,
-    border-color 0.16s ease;
+    transform 0.22s ease,
+    background 0.22s ease,
+    box-shadow 0.22s ease,
+    border-color 0.22s ease;
 }
 
 .hc-profile-header:hover {
-  background: linear-gradient(135deg, #e0f2fe 0%, #f1f5f9 100%);
-  border-color: #93c5fd;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.1);
+  background: linear-gradient(
+    135deg,
+    #d8f3ee 0%,
+    #e6fcf8 100%
+  );
+  border-color: rgba(20, 184, 166, 0.5);
+  box-shadow: 0 4px 14px rgba(20, 184, 166, 0.16);
+  transform: translateY(-1px);
 }
 
 /* Profile avatar */
 
 .hc-profile-avatar-box {
   position: relative;
+<<<<<<< HEAD
   flex: 0 0 34px;
   width: 34px;
   height: 34px;
+=======
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+>>>>>>> upstream/main
 }
 
 .hc-profile-avatar-circle {
   width: 100%;
   height: 100%;
   border-radius: 50%;
-  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  background: linear-gradient(
+    135deg,
+    #0d9488 0%,
+    #0f766e 100%
+  );
   display: flex;
   align-items: center;
   justify-content: center;
   color: #ffffff;
+<<<<<<< HEAD
   font-weight: 700;
   font-size: 12.5px;
   letter-spacing: 0.3px;
@@ -370,6 +409,12 @@
   border-radius: 50%;
   background: #22c55e;
   border: 2px solid #ffffff;
+=======
+  font-weight: 750;
+  font-size: 14px;
+  letter-spacing: 0.3px;
+  box-shadow: 0 3px 10px rgba(15, 118, 110, 0.22);
+>>>>>>> upstream/main
 }
 
 /* Profile information */
@@ -382,9 +427,15 @@
 }
 
 .hc-profile-name {
+<<<<<<< HEAD
   font-size: 13px;
   font-weight: 700;
   color: #0f172a;
+=======
+  font-size: 13.5px;
+  font-weight: 750;
+  color: #082033;
+>>>>>>> upstream/main
   margin: 0;
   white-space: nowrap;
   overflow: hidden;
@@ -393,13 +444,19 @@
 
 .hc-profile-email {
   font-size: 11px;
+<<<<<<< HEAD
   color: #64748b;
   margin: 1px 0 4px 0;
+=======
+  color: #687895;
+  margin: 1px 0 3px 0;
+>>>>>>> upstream/main
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+<<<<<<< HEAD
 .hc-profile-meta {
   display: flex;
   align-items: center;
@@ -413,13 +470,23 @@
   padding: 1.5px 7px;
   font-size: 10px;
   font-weight: 600;
+=======
+.hc-profile-badge {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  padding: 1.5px 7px;
+  font-size: 10px;
+  font-weight: 700;
+>>>>>>> upstream/main
   border-radius: 999px;
-  background: #eff6ff;
-  color: #1d4ed8;
-  border: 1px solid #bfdbfe;
+  background: #f0fdf4;
+  color: #16a34a;
+  border: 1px solid #bbf7d0;
   line-height: 1.2;
 }
 
+<<<<<<< HEAD
 .hc-profile-status {
   display: inline-flex;
   align-items: center;
@@ -436,6 +503,8 @@
   background: #22c55e;
 }
 
+=======
+>>>>>>> upstream/main
 /* ============================================================
    MENU LIST
    ============================================================ */
@@ -445,69 +514,154 @@
   z-index: 1;
   display: flex;
   flex-direction: column;
+<<<<<<< HEAD
   gap: 1px;
+=======
+  gap: 6px;
+>>>>>>> upstream/main
   margin: 0;
   padding: 0;
 }
 
+<<<<<<< HEAD
 .hc-dropdown-divider {
   height: 1px;
   background: #e2e8f0;
   margin: 4px 4px;
 }
+=======
+/* Common menu item */
+>>>>>>> upstream/main
 
 .hc-dropdown-item {
   width: 100%;
   display: flex;
   align-items: center;
+<<<<<<< HEAD
   gap: 9px;
   padding: 6px 8px;
   border-radius: 9px;
   background: transparent;
   border: 0;
+=======
+  gap: 8px;
+  padding: 5px 8px 5px 6px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1.5px solid #fecdd3;
+>>>>>>> upstream/main
   color: #0f172a;
   cursor: pointer;
   text-align: left;
   outline: none;
   box-sizing: border-box;
   font-family: inherit;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition:
+    transform 0.22s ease,
+    background 0.22s ease,
+    border-color 0.22s ease,
+    box-shadow 0.22s ease;
 }
 
-.hc-dropdown-item:hover {
-  background: #f1f5f9;
+.hc-dropdown-item:active {
+  transform: translateX(3px) scale(0.99);
 }
 
-.hc-dropdown-item:focus-visible {
-  outline: 2px solid #2563eb;
-  outline-offset: -2px;
+/* ============================================================
+   MY PROFILE - PINK
+   ============================================================ */
+
+.hc-dropdown-item--pink {
+  background: #fff0f3;
+  border: 1.5px solid #fecdd3;
+  box-shadow: 0 3px 10px rgba(225, 29, 72, 0.06);
 }
 
-.hc-dropdown-item--profile:hover {
-  background: #eff6ff;
+.hc-dropdown-item--pink:hover {
+  transform: translateX(4px);
+  background: #ffe4e6;
+  border-color: #fda4af;
+  box-shadow: 0 6px 18px rgba(225, 29, 72, 0.16);
 }
 
-.hc-dropdown-item--security:hover {
-  background: #f8fafc;
+/* ============================================================
+   CHANGE PASSWORD - ORANGE
+   ============================================================ */
+
+.hc-dropdown-item--orange {
+  background: linear-gradient(
+    90deg,
+    #ea580c 0%,
+    #f97316 60%,
+    #fb923c 100%
+  );
+  border: 1.5px solid #ea580c;
+  box-shadow: 0 8px 22px rgba(234, 88, 12, 0.38);
+  color: #ffffff;
+}
+
+.hc-dropdown-item--orange:hover {
+  transform: translateX(4px);
+  background: linear-gradient(
+    90deg,
+    #c2410c 0%,
+    #ea580c 60%,
+    #f97316 100%
+  );
+}
+
+/* ============================================================
+   LOGOUT - RED
+   ============================================================ */
+
+.hc-dropdown-item--danger {
+  background: linear-gradient(
+    90deg,
+    #be123c 0%,
+    #dc2626 60%,
+    #e11d48 100%
+  );
+  border: 1.5px solid #be123c;
+  box-shadow: 0 8px 22px rgba(190, 18, 60, 0.38);
+  color: #ffffff;
 }
 
 .hc-dropdown-item--danger:hover {
-  background: #fef2f2;
+  transform: translateX(4px);
+  background: linear-gradient(
+    90deg,
+    #991b1b 0%,
+    #be123c 60%,
+    #dc2626 100%
+  );
 }
 
+/* ============================================================
+   LEFT CIRCULAR ICON
+   ============================================================ */
+
 .hc-hero-circle-badge {
+<<<<<<< HEAD
   width: 28px;
   height: 28px;
   border-radius: 8px;
   background: #f1f5f9;
   color: #475569;
+=======
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #dbeafe;
+  border: 1px solid #bfdbfe;
+>>>>>>> upstream/main
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  transition: background 0.15s ease, color 0.15s ease;
+  margin-left: 1px;
 }
 
+<<<<<<< HEAD
 .hc-hero-circle-badge svg {
   width: 14px;
   height: 14px;
@@ -531,17 +685,24 @@
 .hc-dropdown-item--security:hover .hc-hero-circle-badge {
   background: #e2e8f0;
   color: #1e293b;
+=======
+.hc-dropdown-item--pink .hc-hero-circle-badge {
+  background: #ffe4e6;
+  border-color: #fecdd3;
+  color: #e11d48;
+>>>>>>> upstream/main
 }
 
+.hc-dropdown-item--orange .hc-hero-circle-badge,
 .hc-dropdown-item--danger .hc-hero-circle-badge {
-  background: #fef2f2;
-  color: #dc2626;
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.45);
+  color: #ffffff;
 }
 
-.hc-dropdown-item--danger:hover .hc-hero-circle-badge {
-  background: #fee2e2;
-  color: #b91c1c;
-}
+/* ============================================================
+   TITLE / SUBTITLE
+   ============================================================ */
 
 .hc-dropdown-item-content {
   display: flex;
@@ -552,6 +713,7 @@
 
 .hc-dropdown-item-title {
   font-size: 12.5px;
+<<<<<<< HEAD
   font-weight: 600;
   color: #0f172a;
   line-height: 1.2;
@@ -566,19 +728,77 @@
   color: #64748b;
   margin-top: 1px;
   line-height: 1.15;
+=======
+  font-weight: 750;
+  color: #0f172a;
+  line-height: 1.2;
+>>>>>>> upstream/main
 }
 
-.hc-dropdown-chevron {
-  color: #94a3b8;
+.hc-dropdown-item-subtitle {
+  font-size: 10px;
+  color: #64748b;
+  margin-top: 1px;
+  line-height: 1.15;
+}
+
+/* Pink text */
+
+.hc-dropdown-item--pink .hc-dropdown-item-title {
+  color: #881337;
+}
+
+.hc-dropdown-item--pink .hc-dropdown-item-subtitle {
+  color: #9f1239;
+}
+
+/* Orange + Red text */
+
+.hc-dropdown-item--orange .hc-dropdown-item-title,
+.hc-dropdown-item--danger .hc-dropdown-item-title {
+  color: #ffffff;
+}
+
+.hc-dropdown-item--orange .hc-dropdown-item-subtitle,
+.hc-dropdown-item--danger .hc-dropdown-item-subtitle {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+/* ============================================================
+   RIGHT BADGES
+   ============================================================ */
+
+.hc-pill-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
   flex-shrink: 0;
-  transition: transform 0.15s ease, color 0.15s ease;
+  margin-left: auto;
+  line-height: 1.1;
+  white-space: nowrap;
 }
 
-.hc-dropdown-item:hover .hc-dropdown-chevron {
-  color: #2563eb;
-  transform: translateX(2px);
+/* ONLINE */
+
+.hc-pill-tag--pink {
+  border: 1.5px solid #fda4af;
+  background: #ffe4e6;
+  color: #e11d48;
 }
 
+/* SECURITY + EXIT */
+
+.hc-pill-tag--white {
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
 /* Match the profile dropdown card to the selected application theme. */
 [data-pms-theme] .hc-pms-profile-dropdown {
   border-color: var(--pms-border);
@@ -587,12 +807,12 @@
 }
 [data-pms-theme] .hc-pms-profile-dropdown .hc-profile-header {
   border-color: var(--pms-border);
-  background: linear-gradient(135deg, color-mix(in srgb, var(--pms-accent) 12%, var(--pms-surface)), var(--pms-page-bg));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--pms-accent) 14%, var(--pms-surface)), var(--pms-page-bg));
 }
 [data-pms-theme] .hc-pms-profile-dropdown .hc-profile-header:hover {
   border-color: var(--pms-accent);
-  background: color-mix(in srgb, var(--pms-accent) 16%, var(--pms-surface));
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--pms-accent) 14%, transparent);
+  background: color-mix(in srgb, var(--pms-accent) 18%, var(--pms-surface));
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--pms-accent) 16%, transparent);
 }
 [data-pms-theme] .hc-pms-profile-dropdown .hc-profile-avatar-circle {
   background: var(--pms-gradient);
@@ -609,26 +829,4 @@
 [data-pms-theme] .hc-pms-profile-dropdown .hc-profile-header:focus-visible {
   outline: 2px solid var(--pms-accent);
   outline-offset: 2px;
-}
-[data-pms-theme] .hc-pms-profile-dropdown .hc-dropdown-divider {
-  background: var(--pms-border);
-}
-[data-pms-theme] .hc-pms-profile-dropdown .hc-dropdown-item-title {
-  color: var(--pms-text);
-}
-[data-pms-theme] .hc-pms-profile-dropdown .hc-dropdown-item-subtitle {
-  color: var(--pms-muted);
-}
-[data-pms-theme] .hc-pms-profile-dropdown .hc-dropdown-item--profile:hover,
-[data-pms-theme] .hc-pms-profile-dropdown .hc-dropdown-item--security:hover {
-  background: color-mix(in srgb, var(--pms-accent) 10%, var(--pms-surface));
-}
-[data-pms-theme] .hc-pms-profile-dropdown .hc-dropdown-item--danger .hc-dropdown-item-title {
-  color: #ef4444;
-}
-[data-pms-theme] .hc-pms-profile-dropdown .hc-dropdown-item--danger:hover {
-  background: color-mix(in srgb, #ef4444 12%, var(--pms-surface));
-}
-[data-pms-theme] .hc-pms-profile-dropdown .hc-dropdown-item:hover .hc-dropdown-chevron {
-  color: var(--pms-accent);
 }

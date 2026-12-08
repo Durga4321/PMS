@@ -987,17 +987,25 @@ button.btn-secondary:hover {
 .branch-admin-page .branch-admin-main { padding: 0 0 20px !important; }
 .branch-admin-page .branch-admin-header { margin: 0 !important; padding: 0 14px !important; }
 .branch-admin-page .admin-heading-card {
-  margin: 0 16px;
-  padding: 16px 0 12px;
-  border: 0;
-  border-radius: 0;
-  background: transparent !important;
-  box-shadow: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 78px;
+  margin: 10px 16px 14px;
+  padding: 14px 18px;
+  border: 1px solid var(--pms-border);
+  border-left: 4px solid var(--pms-accent);
+  border-radius: 14px;
+  background: var(--pms-surface) !important;
+  box-shadow: 0 5px 18px color-mix(in srgb, var(--pms-text) 5%, transparent);
 }
 .branch-admin-page .admin-heading-card .reference-heading-accent { display: none; }
-.branch-admin-page .admin-heading-card h1 { color: var(--pms-text); font-size: 24px; letter-spacing: 0; line-height: 1.6; }
-.branch-admin-page .admin-heading-card p { margin: 6px 0 0; color: var(--pms-muted); font-size: 12px; }
-.branch-admin-page .branch-admin-content { margin: 0 16px; padding: 0 0 20px !important; }
+.branch-admin-page .admin-heading-card .admin-heading-text-wrap { min-width: 0; flex: 1 1 auto; }
+.branch-admin-page .admin-heading-card h1 { color: var(--pms-text); font-size: 24px; letter-spacing: -.02em; line-height: 1.25; }
+.branch-admin-page .admin-heading-card p { margin: 5px 0 0; color: var(--pms-muted); font-size: 13px; line-height: 1.45; }
+.branch-admin-page .admin-heading-card .admin-heading-action { display: flex; align-items: center; justify-content: flex-end; margin-left: auto; flex: 0 0 auto; }
+.branch-admin-page .branch-admin-content { min-width: 0; margin: 0 16px; padding: 0 0 20px !important; }
 .branch-admin-page .branch-admin-content.is-dashboard { padding: 16px 0 20px !important; }
 .branch-admin-page:not(.pharmacist-page) .branch-admin-content.is-dashboard > .dashboard-greeting-card {
   margin: 4px 0 16px;
@@ -1213,6 +1221,12 @@ button.btn-secondary:hover {
 .branch-admin-page .page-heading-refresh:hover:not(:disabled) { background: color-mix(in srgb, var(--pms-accent) 12%, var(--pms-surface)); border-color: var(--pms-accent); }
 .branch-admin-page .page-heading-refresh:disabled { opacity: .6; cursor: wait; }
 
+@media (max-width: 640px) {
+  .branch-admin-page .admin-heading-card { align-items: flex-start; flex-wrap: wrap; gap: 12px; padding: 14px; }
+  .branch-admin-page .admin-heading-card .admin-heading-action { width: 100%; justify-content: flex-start; margin-left: 0; }
+  .branch-admin-page .admin-heading-card h1 { font-size: 21px; }
+}
+
 .pharmacist-page .admin-heading-action { margin-left: auto; flex: 0 0 auto; }
 .pharmacist-page .page-heading-refresh {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -1222,3 +1236,245 @@ button.btn-secondary:hover {
 }
 .pharmacist-page .page-heading-refresh:hover:not(:disabled) { background: color-mix(in srgb, var(--pms-accent) 12%, var(--pms-surface)); }
 .pharmacist-page .page-heading-refresh:disabled { opacity: .6; cursor: wait; }
+
+/* Shared panel and section-heading system based on the Transfer Logs card. */
+.branch-admin-page .branch-admin-content :is(
+  .branch-panel,
+  .dispense-table-panel,
+  .super-admin-module-panel,
+  .settings-section-card,
+  .admin-permissions-panel,
+  .report-results-panel,
+  .reports-panel,
+  .notifications-panel,
+  .pharmacist-panel,
+  .pharmacist-action-card
+) {
+  min-width: 0;
+  color: var(--pms-text);
+  background: var(--pms-surface) !important;
+  border-color: var(--pms-border) !important;
+  border-radius: 16px !important;
+  box-shadow: 0 5px 18px color-mix(in srgb, var(--pms-text) 5%, transparent) !important;
+}
+
+.branch-admin-page .branch-admin-content :is(
+  .branch-panel-heading,
+  .transfer-record-header,
+  .stock-record-header,
+  .po-record-header,
+  .sup-record-header,
+  .med-catalogue-header,
+  .report-results-header,
+  .admin-permissions-panel-header,
+  .super-admin-module-header
+) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  min-width: 0;
+}
+
+.branch-admin-page .branch-admin-content :is(
+  .branch-panel-heading,
+  .admin-permissions-panel-header,
+  .super-admin-module-header
+) > h2,
+.branch-admin-page .branch-admin-content :is(
+  .branch-panel-heading,
+  .report-results-header,
+  .admin-permissions-panel-header,
+  .super-admin-module-header
+) > div > h2,
+.branch-admin-page .branch-admin-content :is(
+  .transfer-record-header,
+  .stock-record-header,
+  .po-record-header,
+  .sup-record-header,
+  .med-catalogue-header,
+  .report-results-header
+) h2 {
+  margin: 0;
+  color: var(--pms-text);
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -.02em;
+}
+
+.branch-admin-page .branch-admin-content :is(
+  .dispense-table-panel,
+  .settings-section-card,
+  .admin-permissions-panel,
+  .report-results-panel
+) > h2 {
+  margin: 0 0 14px;
+  color: var(--pms-text);
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -.02em;
+}
+
+.branch-admin-page .branch-admin-content :is(
+  .branch-panel-heading button,
+  .transfer-record-header button,
+  .stock-record-header button,
+  .po-record-header button,
+  .sup-record-header button,
+  .med-catalogue-header button,
+  .report-results-header button,
+  .super-admin-module-header button
+) {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.branch-admin-page .branch-admin-content :is(
+  .branch-table-wrap,
+  .reports-table-wrap,
+  .medicines-table-wrap,
+  .admins-table-wrap
+) {
+  border-color: var(--pms-border);
+  border-radius: 10px;
+  background: var(--pms-surface);
+}
+
+.branch-admin-page .branch-admin-content :is(
+  .med-toolbar,
+  .stock-record-filters,
+  .transfer-record-filters,
+  .po-record-filters,
+  .sup-record-filters,
+  .med-catalogue-filters,
+  .presc-toolbar,
+  .report-search-toolbar
+) {
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+}
+
+.branch-admin-page .branch-admin-content :is(
+  .branch-panel-heading button,
+  .transfer-record-header button,
+  .stock-record-header button,
+  .po-record-header button,
+  .sup-record-header button,
+  .med-catalogue-header button,
+  .report-results-header button,
+  .page-heading-refresh
+) { min-height: 42px; }
+
+@media (max-width: 640px) {
+  .branch-admin-page .branch-admin-content :is(
+    .branch-panel-heading,
+    .transfer-record-header,
+    .stock-record-header,
+    .po-record-header,
+    .sup-record-header,
+    .med-catalogue-header,
+    .report-results-header,
+    .admin-permissions-panel-header,
+    .super-admin-module-header
+  ) { align-items: stretch; }
+  .branch-admin-page .branch-admin-content :is(
+    .transfer-record-header,
+    .stock-record-header,
+    .po-record-header,
+    .sup-record-header,
+    .med-catalogue-header,
+    .report-results-header
+  ) h2 { font-size: 21px; }
+}
+
+/* Enforce the Transfer Logs inner gutter even when a module stylesheet loads later. */
+.branch-admin-page .branch-admin-content .dispense-table-panel {
+  padding: 20px 28px 24px !important;
+}
+
+.branch-admin-page .branch-admin-content :is(
+  .transfer-record-header,
+  .stock-record-header,
+  .po-record-header,
+  .sup-record-header,
+  .med-catalogue-header,
+  .report-results-header
+) {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  flex-wrap: wrap !important;
+  gap: 14px !important;
+  width: 100%;
+  margin: 0 0 14px !important;
+}
+
+.branch-admin-page .branch-admin-content :is(
+  .transfer-record-header,
+  .stock-record-header,
+  .po-record-header,
+  .sup-record-header,
+  .med-catalogue-header,
+  .report-results-header
+) h2 {
+  margin: 0 !important;
+  color: var(--pms-text) !important;
+  font-size: 24px !important;
+  font-weight: 800 !important;
+  line-height: 1.25 !important;
+}
+
+.branch-admin-page .branch-admin-content :is(
+  .transfer-record-header .transfer-btn,
+  .stock-record-header .stock-btn,
+  .po-record-header .po-btn,
+  .sup-record-header .sup-btn,
+  .med-catalogue-header .med-btn,
+  .report-results-header button
+) {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  min-height: 48px !important;
+  margin: 0 !important;
+  flex: 0 0 auto;
+}
+
+.branch-admin-page .branch-admin-content :is(
+  .transfer-record-header .transfer-action-btns,
+  .stock-record-header .stock-action-btns,
+  .po-record-header .po-record-actions,
+  .sup-record-header .sup-record-actions,
+  .med-catalogue-header .med-catalogue-actions
+) {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  flex: 0 0 auto;
+  margin-left: auto !important;
+}
+
+@media (max-width: 640px) {
+  .branch-admin-page .branch-admin-content .dispense-table-panel {
+    padding: 16px !important;
+  }
+  .branch-admin-page .branch-admin-content :is(
+    .transfer-record-header,
+    .stock-record-header,
+    .po-record-header,
+    .sup-record-header,
+    .med-catalogue-header,
+    .report-results-header
+  ) { align-items: stretch !important; }
+  .branch-admin-page .branch-admin-content :is(
+    .transfer-record-header .transfer-btn,
+    .stock-record-header .stock-btn,
+    .po-record-header .po-btn,
+    .sup-record-header .sup-btn,
+    .med-catalogue-header .med-btn
+  ) { width: 100%; }
+}

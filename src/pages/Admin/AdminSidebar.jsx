@@ -1,9 +1,15 @@
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { adminNavigation } from './adminNavigation'
 import { hasPermission, readAdminPermissions } from '../../config/permissions'
 import { useNotificationCount } from '../../services/notificationManager'
 import './AdminSidebar.css'
+
+const AdminSidebarUnreadBadge = memo(function AdminSidebarUnreadBadge() {
+  const unreadCount = useNotificationCount('pharmacyAdmin')
+  if (unreadCount <= 0) return null
+  return <span className="sidebar-unread-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>
+})
 
 function getStoredAppName() {
   try {
@@ -38,7 +44,6 @@ function AdminSidebar({ activeLabel, hospitalName = 'PMS', branchName = 'Admin C
   const [appName, setAppName] = useState(getStoredAppName)
   const [currentPharmacyName, setCurrentPharmacyName] = useState(() => getStoredPharmacyTitle() || branchName || 'Admin Console')
   const [permissions, setPermissions] = useState(readAdminPermissions)
-  const unreadCount = useNotificationCount('pharmacyAdmin')
 
   useEffect(() => {
     function handleSettings(e) {
@@ -66,27 +71,35 @@ function AdminSidebar({ activeLabel, hospitalName = 'PMS', branchName = 'Admin C
       setPermissions(readAdminPermissions())
     }
 
+    function handleStorage(e) {
+      if (e?.key && !['pms_app_name', 'pms_system_settings', 'pharmacyAdminAssignment', 'pharmacyAdminUser'].includes(e.key)) return
+      handleSettings({})
+      handlePharmacySettings({})
+    }
+
     window.addEventListener('pms:settings-updated', handleSettings)
     window.addEventListener('pms:settings-updated', handlePharmacySettings)
     window.addEventListener('pms:pharmacy-settings-updated', handlePharmacySettings)
     window.addEventListener('pms:appname-changed', handleSettings)
     window.addEventListener('pms:permissions-updated', handlePermissionsUpdate)
-    window.addEventListener('storage', () => {
-      handleSettings({})
-      handlePharmacySettings({})
-    })
+    window.addEventListener('storage', handleStorage)
     return () => {
       window.removeEventListener('pms:settings-updated', handleSettings)
       window.removeEventListener('pms:settings-updated', handlePharmacySettings)
       window.removeEventListener('pms:pharmacy-settings-updated', handlePharmacySettings)
       window.removeEventListener('pms:appname-changed', handleSettings)
       window.removeEventListener('pms:permissions-updated', handlePermissionsUpdate)
+      window.removeEventListener('storage', handleStorage)
     }
   }, [])
 
-  const visibleNavigation = adminNavigation.filter((item) =>
-    item.label === 'Dashboard' ||
-    hasPermission(permissions, item.label, 'view')
+  const visibleNavigation = useMemo(
+    () => adminNavigation.filter((item) =>
+      item.label === 'Dashboard' ||
+      item.label === 'Roles & Permissions' ||
+      hasPermission(permissions, item.label, 'view')
+    ),
+    [permissions]
   )
 
   return (
@@ -120,9 +133,7 @@ function AdminSidebar({ activeLabel, hospitalName = 'PMS', branchName = 'Admin C
                 {icon}
               </span>
               <span className="nav-label">{label}</span>
-              {isNotification && unreadCount > 0 ? (
-                <span className="sidebar-unread-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>
-              ) : null}
+              {isNotification ? <AdminSidebarUnreadBadge /> : null}
             </button>
           )
         })}
@@ -131,4 +142,4 @@ function AdminSidebar({ activeLabel, hospitalName = 'PMS', branchName = 'Admin C
   )
 }
 
-export default AdminSidebar
+export default memo(AdminSidebar)

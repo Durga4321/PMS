@@ -114,8 +114,6 @@ export default function NotificationCenter({ role }) {
   const [inquiryLoading, setInquiryLoading] = useState(false)
   const [actionBusy, setActionBusy] = useState(false)
   const viewDialog = useRef(null)
-  const [selectedNotification, setSelectedNotification] = useState(null)
-  const detailDialog = useRef(null)
 
   useEffect(() => {
     if (!api) return
@@ -216,13 +214,21 @@ export default function NotificationCenter({ role }) {
     return () => previousFocus?.isConnected && previousFocus.focus()
   }, [modalOpen])
 
-  const detailOpen = Boolean(selectedNotification)
   useEffect(() => {
-    if (!detailOpen) return
-    const previousFocus = document.activeElement
-    detailDialog.current?.focus()
-    return () => previousFocus?.isConnected && previousFocus.focus()
-  }, [detailOpen])
+    if (modalOpen) return
+    let lastSync = Date.now()
+    function syncVisible() {
+      if (document.visibilityState === 'hidden') return
+      const now = Date.now()
+      // Throttle window focus revalidation (30s) to avoid cancelling in-flight requests or resetting pagination
+      if (now - lastSync < 30000) return
+      lastSync = now
+      setRevision((value) => value + 1)
+    }
+    const timer = window.setInterval(syncVisible, 60000)
+    window.addEventListener('focus', syncVisible)
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', syncVisible) }
+  }, [modalOpen])
 
   function refresh() {
     setLoading(true)
@@ -329,15 +335,6 @@ export default function NotificationCenter({ role }) {
     if (!value) return 'Date unavailable'
     const date = new Date(value)
     return Number.isNaN(date.getTime()) ? 'Date unavailable' : date.toLocaleString(language === 'te' ? 'te-IN' : 'en-IN', { timeZone: 'Asia/Kolkata', timeZoneName: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-  }
-
-  async function openNotificationDetails(item) {
-    if (!item) return
-    setSelectedNotification(item)
-    if (item.status === 'unread' && item.id) {
-      await changeNotification('read', item.id)
-      setSelectedNotification((prev) => (prev && prev.id === item.id ? { ...prev, status: 'read' } : prev))
-    }
   }
 
   async function openViewDetails(item) {
@@ -487,7 +484,7 @@ export default function NotificationCenter({ role }) {
       <nav className="notification-center-tabs" aria-label="Notification filters">{tabs.map(([value, label]) => <button type="button" key={value} className={tab === value ? 'is-active' : ''} aria-pressed={tab === value} onClick={() => changeTab(value)}>{label}{counts[value] != null ? <b>{counts[value]}</b> : null}</button>)}</nav>
       {error ? <div className="notification-center-error" role="alert"><p>{error}</p><button type="button" onClick={refresh}>Retry</button></div> : null}
       <div className="notification-center-list" aria-busy={loading}>
-        {items.map((item, index) => <article className={`notification-center-row is-${item.status}`} key={item.id || `missing-${index}`}><span className="notification-center-icon"><NotificationIcon send={item.status === 'sent'} /></span><div className="notification-center-copy"><h2 translate="no">{item.isPlanInquiry && <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: '99px', background: '#ccfbf1', color: '#0f766e', fontSize: '10px', fontWeight: 800, marginRight: '8px' }}>Plan Inquiry</span>}{item.title}</h2><p translate="no">{item.message}</p>{(item.status === 'sent' ? item.recipient : item.sender) ? <small>{item.status === 'sent' ? 'To:' : 'From:'} <span translate="no">{item.status === 'sent' ? item.recipient : item.sender}</span></small> : null}</div><div className="notification-center-meta"><span className={`notification-center-status is-${item.status}`}>{item.status === 'sent' ? 'Sent' : item.status === 'read' ? 'Read' : 'Unread'}</span><time dateTime={item.createdAt || undefined}>{dateLabel(item.createdAt)}</time><div className="notification-center-row-actions">{isSubscriptionRequestNotification(item) ? <button type="button" className="notification-center-view-btn" onClick={() => openViewDetails(item)} title="View what the user sent regarding the plan and details"><EyeIcon />View Request</button> : role === 'pharmacist' ? <button type="button" className="notification-center-view-btn" onClick={() => openNotificationDetails(item)} title="View notification details"><EyeIcon />View</button> : null}{role === 'pharmacyAdmin' && item.status !== 'sent' ? <button type="button" disabled={busy || !item.id} onClick={() => openComposer(item)}>Forward to Pharmacist</button> : null}{item.status === 'unread' ? <button type="button" disabled={busy || !item.id} onClick={() => changeNotification('read', item.id)}>Mark as Read</button> : null}{role === 'superAdmin' ? <button type="button" disabled={busy || !item.id} onClick={() => changeNotification('delete', item.id)}>Delete</button> : null}</div></div></article>)}
+        {items.map((item, index) => <article className={`notification-center-row is-${item.status}`} key={item.id || `missing-${index}`}><span className="notification-center-icon"><NotificationIcon send={item.status === 'sent'} /></span><div className="notification-center-copy"><h2 translate="no">{item.isPlanInquiry && <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: '99px', background: '#ccfbf1', color: '#0f766e', fontSize: '10px', fontWeight: 800, marginRight: '8px' }}>Plan Inquiry</span>}{item.title}</h2><p translate="no">{item.message}</p>{(item.status === 'sent' ? item.recipient : item.sender) ? <small>{item.status === 'sent' ? 'To:' : 'From:'} <span translate="no">{item.status === 'sent' ? item.recipient : item.sender}</span></small> : null}</div><div className="notification-center-meta"><span className={`notification-center-status is-${item.status}`}>{item.status === 'sent' ? 'Sent' : item.status === 'read' ? 'Read' : 'Unread'}</span><time dateTime={item.createdAt || undefined}>{dateLabel(item.createdAt)}</time><div className="notification-center-row-actions">{isSubscriptionRequestNotification(item) ? <button type="button" className="notification-center-view-btn" onClick={() => openViewDetails(item)} title="View what the user sent regarding the plan and details"><EyeIcon />View Request</button> : null}{role === 'pharmacyAdmin' && item.status !== 'sent' ? <button type="button" disabled={busy || !item.id} onClick={() => openComposer(item)}>Forward to Pharmacist</button> : null}{item.status === 'unread' ? <button type="button" disabled={busy || !item.id} onClick={() => changeNotification('read', item.id)}>Mark as Read</button> : null}{role === 'superAdmin' ? <button type="button" disabled={busy || !item.id} onClick={() => changeNotification('delete', item.id)}>Delete</button> : null}</div></div></article>)}
         {loading ? <p className="notification-center-empty" role="status">Loading notifications...</p> : !error && !items.length ? <p className="notification-center-empty">No notifications available.</p> : null}
       </div>
       {!error && hasMore ? <button className="notification-center-more" type="button" disabled={loading} onClick={() => { setLoading(true); setPage((value) => value + 1) }}>Load More</button> : null}
@@ -664,99 +661,6 @@ export default function NotificationCenter({ role }) {
               </footer>
             </>
           ) : null}
-        </div>
-      </div>
-    ) : null}
-
-    {selectedNotification ? (
-      <div
-        className="notification-center-backdrop"
-        onMouseDown={(e) => {
-          if (e.target === e.currentTarget) setSelectedNotification(null)
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            e.preventDefault()
-            setSelectedNotification(null)
-          }
-        }}
-      >
-        <div
-          className="inquiry-modal-dialog"
-          role="dialog"
-          aria-modal="true"
-          aria-label={selectedNotification.title || 'Notification Details'}
-          ref={detailDialog}
-          tabIndex={-1}
-        >
-          <header className="inquiry-modal-header">
-            <div className="inquiry-modal-header-copy">
-              <h2>
-                <span translate="no">{selectedNotification.title || 'Notification'}</span>
-                <span className={`notification-center-status is-${selectedNotification.status || 'unread'}`}>
-                  {selectedNotification.status === 'sent' ? 'Sent' : selectedNotification.status === 'read' ? 'Read' : 'Unread'}
-                </span>
-              </h2>
-              <p>Received on {dateLabel(selectedNotification.createdAt)}</p>
-            </div>
-            <button
-              type="button"
-              aria-label="Close"
-              onClick={() => setSelectedNotification(null)}
-            >
-              ×
-            </button>
-          </header>
-
-          <div className="inquiry-modal-body">
-            <div className="inquiry-details-grid">
-              <div className="inquiry-field-box">
-                <div className="inquiry-field-label">From</div>
-                <div className="inquiry-field-value" translate="no">
-                  {selectedNotification.sender || 'Pharmacy Admin'}
-                </div>
-              </div>
-              <div className="inquiry-field-box">
-                <div className="inquiry-field-label">Date &amp; Time</div>
-                <div className="inquiry-field-value">{dateLabel(selectedNotification.createdAt)}</div>
-              </div>
-            </div>
-
-            <div className="inquiry-message-callout">
-              <div className="inquiry-message-callout-header">
-                <NotificationIcon />
-                <span>Message</span>
-              </div>
-              <p className="inquiry-message-text" style={{ fontStyle: 'normal' }} translate="no">
-                {selectedNotification.message?.trim() ? selectedNotification.message : 'No message content.'}
-              </p>
-            </div>
-          </div>
-
-          <footer className="inquiry-modal-footer">
-            <div className="inquiry-modal-footer-left">
-              {selectedNotification.status === 'unread' && selectedNotification.id ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={async () => {
-                    await changeNotification('read', selectedNotification.id)
-                    setSelectedNotification((prev) => (prev ? { ...prev, status: 'read' } : null))
-                  }}
-                >
-                  Mark as Read
-                </button>
-              ) : null}
-            </div>
-            <div className="inquiry-modal-footer-right">
-              <button
-                type="button"
-                onClick={() => setSelectedNotification(null)}
-              >
-                Close
-              </button>
-            </div>
-          </footer>
         </div>
       </div>
     ) : null}

@@ -1269,7 +1269,7 @@ export default function StockTransfers() {
             >
               <svg viewBox="0 0 24 24"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
               Refresh
-            </button>} activeLabel="Stock Transfers" title="Stock Transfers" subtitle="Manaee medicine stock transfers between pharmacy locations.">
+            </button>} activeLabel="Stock Transfers" title="Stock Transfers" subtitle="Manage medicine stock transfers between pharmacy locations.">
       <div className="stock-scroll-area">
         <div className="transfer-layout-container">
 

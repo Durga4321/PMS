@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import PharmacistLayout from './PharmacistLayout'
 import {
@@ -261,9 +261,12 @@ export default function PharmacistMedicines() {
     }
   }, [branchMedicines, branchCategories, apiError])
 
+  const deferredQuery = useDeferredValue(query)
+
   // Filtered list matching search query directly for branch
   const filteredMedicines = useMemo(() => {
     if (apiError) return []
+    const q = String(deferredQuery || '').toLowerCase().trim()
     return branchMedicines.filter((m) => {
       const nameVal = String(getName(m) || '').toLowerCase()
       const genVal = String(m?.genericName || m?.GenericName || '').toLowerCase()
@@ -271,7 +274,6 @@ export default function PharmacistMedicines() {
       const codeVal = String(m?.medicineCode || m?.MedicineCode || m?.code || '').toLowerCase()
       const batchVal = String(m?.batchNumber || m?.BatchNumber || '').toLowerCase()
       const mfgVal = String(m?.manufacturer || m?.Manufacturer || '').toLowerCase()
-      const q = String(query || '').toLowerCase().trim()
 
       return !q ||
         nameVal.includes(q) ||
@@ -281,7 +283,7 @@ export default function PharmacistMedicines() {
         batchVal.includes(q) ||
         mfgVal.includes(q)
     })
-  }, [branchMedicines, query, apiError])
+  }, [branchMedicines, deferredQuery, apiError])
 
   const MEDICINES_PAGE_SIZE = 10
   const totalPages = Math.max(1, Math.ceil(filteredMedicines.length / MEDICINES_PAGE_SIZE))

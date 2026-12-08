@@ -83,7 +83,14 @@ class ErrorBoundary extends React.Component {
                 type="button"
                 onClick={() => {
                   this.handleReset()
-                  window.location.href = '/admin/dashboard'
+                  const path = window.location.pathname || ''
+                  if (path.startsWith('/super-admin') || path.startsWith('/superadmin')) {
+                    window.location.href = '/super-admin/dashboard'
+                  } else if (path.startsWith('/pharmacist')) {
+                    window.location.href = '/pharmacist/dashboard'
+                  } else {
+                    window.location.href = '/admin/dashboard'
+                  }
                 }}
                 style={{
                   background: '#0878e8',

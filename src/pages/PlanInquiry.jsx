@@ -1,15 +1,55 @@
 import { useEffect, useMemo, useState, useCallback } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { fetchSubscriptionPlans, getSubscriptionPlans, fetchSubscriptionPlansFromServer } from '../services/subscriptionPlansService'
+<<<<<<< HEAD
 import { submitPlanInquiry } from '../services/planInquiryService'
 import {
   submitPublicDemoRequest,
   createPublicSubscriptionCheckout,
   verifyPublicSubscriptionCheckout,
 } from '../config/api'
+=======
+import { createPublicSubscriptionCheckout, verifyPublicSubscriptionPayment } from '../config/api'
+>>>>>>> upstream/main
 import { useToast } from '../components/ToastProvider'
 import ThemeToggle from '../components/ThemeToggle'
 import './PlanInquiry.css'
+
+const CHECKOUT_CONTEXT_KEY = 'pms_public_subscription_checkout'
+
+let cashfreeSdkPromise
+
+function loadCashfreeSdk() {
+  if (window.Cashfree) return Promise.resolve(window.Cashfree)
+  if (cashfreeSdkPromise) return cashfreeSdkPromise
+
+  cashfreeSdkPromise = new Promise((resolve, reject) => {
+    let script = document.querySelector('script[data-cashfree-sdk]')
+    if (!script) {
+      script = document.createElement('script')
+      script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js'
+      script.async = true
+      script.dataset.cashfreeSdk = 'true'
+      document.head.appendChild(script)
+    }
+    if (window.Cashfree) return resolve(window.Cashfree)
+    script.addEventListener('load', () => window.Cashfree ? resolve(window.Cashfree) : reject(new Error('Cashfree checkout could not be initialized.')), { once: true })
+    script.addEventListener('error', () => reject(new Error('Unable to load secure Cashfree checkout. Please try again.')), { once: true })
+  })
+  return cashfreeSdkPromise
+}
+
+function checkoutContext() {
+  try {
+    return JSON.parse(sessionStorage.getItem(CHECKOUT_CONTEXT_KEY) || 'null')
+  } catch {
+    return null
+  }
+}
+
+function responseData(response) {
+  return response?.data?.checkout || response?.data?.subscription || response?.data || response?.checkout || response?.subscription || response || {}
+}
 
 function Logo() {
   return (
@@ -39,10 +79,17 @@ export default function PlanInquiry() {
   const [selectedPlanId, setSelectedPlanId] = useState(urlPlan)
   const [billingCycle, setBillingCycle] = useState(initialCycle)
   const [submitting, setSubmitting] = useState(false)
+<<<<<<< HEAD
   const [payingOnline, setPayingOnline] = useState(false)
   const [verifyingPayment, setVerifyingPayment] = useState(false)
   const [verifiedCheckout, setVerifiedCheckout] = useState(null)
   const [submittedData, setSubmittedData] = useState(null)
+=======
+  const [paymentResult, setPaymentResult] = useState(null)
+  const [paymentError, setPaymentError] = useState('')
+  const [checkingPayment, setCheckingPayment] = useState(false)
+  const [copyMessage, setCopyMessage] = useState('')
+>>>>>>> upstream/main
 
   useEffect(() => {
     if (!returnOrderId || !returnToken) return
@@ -135,6 +182,43 @@ export default function PlanInquiry() {
   }, [allPlans, selectedPlanId])
 
   const price = billingCycle === 'yearly' ? currentPlan.yearlyPrice : currentPlan.monthlyPrice
+
+  const verifyReturnedPayment = useCallback(async () => {
+    const orderId = searchParams.get('order_id')
+    if (!orderId || checkingPayment) return
+    const context = checkoutContext()
+    if (!context?.orderId || context.orderId !== orderId || !context.returnToken) {
+      setPaymentError('We could not securely match this payment to your checkout. Contact support with your order ID: ' + orderId)
+      return
+    }
+    setCheckingPayment(true)
+    setPaymentError('')
+    try {
+      const response = await verifyPublicSubscriptionPayment({ orderId, returnToken: context.returnToken })
+      const result = responseData(response)
+      const status = String(result.paymentStatus || result.orderStatus || result.status || '').toLowerCase()
+      const credentials = result.credentials || result.accountCredentials || result.pharmacyAdminCredentials || result.adminCredentials
+      const paid = ['paid', 'success', 'successful', 'completed', 'active'].includes(status) || result.paymentVerified === true
+      if (paid && credentials) {
+        setPaymentResult({ ...result, credentials, email: result.email || context.email })
+        sessionStorage.removeItem(CHECKOUT_CONTEXT_KEY)
+        showToast('Payment confirmed. Your pharmacy account is ready.', 'success')
+      } else if (paid) {
+        setPaymentResult({ ...result, email: result.email || context.email, provisioningPending: true })
+      } else {
+        setPaymentResult({ ...result, email: context.email, paymentPending: true })
+        setPaymentError(result.message || 'Payment is not confirmed yet. Wait a moment and check again.')
+      }
+    } catch (error) {
+      setPaymentError(error.message || 'Unable to verify payment right now. Please retry shortly.')
+    } finally {
+      setCheckingPayment(false)
+    }
+  }, [checkingPayment, searchParams, showToast])
+
+  useEffect(() => {
+    if (searchParams.get('order_id')) verifyReturnedPayment()
+  }, [searchParams, verifyReturnedPayment])
 
   function handleChange(field, value) {
     setForm((prev) => ({ ...prev, [field]: value }))
@@ -244,17 +328,29 @@ export default function PlanInquiry() {
       const payload = {
         ...form,
         planId: currentPlan.id,
+        planCode: currentPlan.code,
         planName: currentPlan.name,
         billingCycle,
-        price,
+        returnUrl: `${window.location.origin}/plan-inquiry`,
+        idempotencyKey: window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
       }
-
-      await submitPlanInquiry(payload)
-      setSubmittedData(payload)
-      showToast('Your subscription request has been submitted successfully to Super Admin!', 'success')
-      window.scrollTo({ top: 0, behavior: 'smooth' })
+      const response = await createPublicSubscriptionCheckout(payload)
+      const checkout = responseData(response)
+      const orderId = checkout.orderId || checkout.order_id
+      const paymentSessionId = checkout.paymentSessionId || checkout.payment_session_id
+      const paymentUrl = checkout.paymentUrl || checkout.checkoutUrl || checkout.redirectUrl
+      const returnToken = checkout.returnToken || checkout.verificationToken
+      if (!orderId || !returnToken || (!paymentSessionId && !paymentUrl)) throw new Error('The server did not return the required secure checkout details.')
+      sessionStorage.setItem(CHECKOUT_CONTEXT_KEY, JSON.stringify({ orderId, returnToken, email: form.email.trim() }))
+      if (paymentSessionId) {
+        const Cashfree = await loadCashfreeSdk()
+        const cashfree = Cashfree({ mode: String(checkout.environment || 'sandbox').toLowerCase() === 'production' ? 'production' : 'sandbox' })
+        await cashfree.checkout({ paymentSessionId, redirectTarget: '_self' })
+      } else {
+        window.location.assign(paymentUrl)
+      }
     } catch (err) {
-      showToast(err.message || 'Unable to submit request. Please try again.', 'error')
+      showToast(err.message || 'Unable to start secure checkout. Please try again.', 'error')
     } finally {
       setSubmitting(false)
     }
@@ -275,6 +371,7 @@ export default function PlanInquiry() {
       </header>
 
       <div className="plan-inquiry-container">
+<<<<<<< HEAD
         {verifyingPayment ? (
           <div className="plan-inquiry-success-card">
             <h2>Verifying Payment...</h2>
@@ -327,63 +424,39 @@ export default function PlanInquiry() {
             </div>
           </div>
         ) : submittedData ? (
+=======
+        {paymentResult || paymentError ? (
+>>>>>>> upstream/main
           <div className="plan-inquiry-success-card">
-            <div className="plan-inquiry-success-icon">✓</div>
-            <h2>Subscription Request Sent!</h2>
-            <p>
-              Thank you, <strong>{submittedData.fullName}</strong>. Your plan request for{' '}
-              <strong>{submittedData.planName}</strong> has been transmitted directly to the{' '}
-              <strong>Super Admin console</strong>. Our onboarding team will contact you shortly to activate your pharmacy.
-            </p>
-
+            <div className="plan-inquiry-success-icon">{paymentResult?.credentials ? '✓' : '…'}</div>
+            <h2>{paymentResult?.credentials ? 'Payment Successful — Account Ready' : paymentResult?.provisioningPending ? 'Payment Confirmed — Preparing Your Account' : 'Checking Your Payment'}</h2>
+            <p>{paymentResult?.credentials ? <>Your payment is confirmed. Sign in using the credentials below or check your email at <strong>{paymentResult.email}</strong>.</> : paymentResult?.provisioningPending ? 'Payment is confirmed. Account setup is still processing; check again shortly.' : 'We are waiting for the payment provider to confirm this order.'}</p>
             <div className="plan-inquiry-summary-box">
-              <div>
-                <span>Selected Plan</span>
-                <strong>{submittedData.planName}</strong>
-              </div>
-              <div>
-                <span>Billing Cycle</span>
-                <strong>{submittedData.billingCycle === 'yearly' ? 'Annual Billing' : 'Monthly Billing'}</strong>
-              </div>
-              <div>
-                <span>Pharmacy / Organization</span>
-                <strong>{submittedData.pharmacyName}</strong>
-              </div>
-              <div>
-                <span>Estimated Rate</span>
-                <strong>
-                  {submittedData.price != null
-                    ? `₹${Number(submittedData.price).toLocaleString('en-IN')} ${submittedData.billingCycle === 'yearly' ? '/ year' : '/ month'}`
-                    : 'Option Unavailable'}
-                </strong>
-              </div>
-              <div>
-                <span>Contact Phone</span>
-                <strong>{submittedData.phone}</strong>
-              </div>
-              <div>
-                <span>Contact Email</span>
-                <strong>{submittedData.email}</strong>
-              </div>
+              <div><span>Order Status</span><strong>{paymentResult?.paymentStatus || paymentResult?.orderStatus || paymentResult?.status || (paymentResult?.credentials ? 'Paid' : 'Pending')}</strong></div>
+              {(paymentResult?.orderId || paymentResult?.order_id || searchParams.get('order_id')) && <div><span>Payment Order</span><strong>{paymentResult?.orderId || paymentResult?.order_id || searchParams.get('order_id')}</strong></div>}
             </div>
-
+            {paymentResult?.credentials && <div className="plan-inquiry-summary-box" style={{ marginTop: 16 }}>
+              <div><span>Login URL</span><strong>{paymentResult.loginUrl || paymentResult.credentials.loginUrl || `${window.location.origin}/login`}</strong></div>
+              <div><span>Username</span><strong>{paymentResult.credentials.username || paymentResult.credentials.email || paymentResult.credentials.userName || paymentResult.email}</strong></div>
+              {(paymentResult.credentials.temporaryPassword || paymentResult.credentials.password) && <div><span>Temporary Password</span><strong>{paymentResult.credentials.temporaryPassword || paymentResult.credentials.password}</strong></div>}
+              <p style={{ gridColumn: '1 / -1' }}>Save these credentials now and change the temporary password after your first sign in. Credentials are not stored in this browser.</p>
+            </div>}
+            {paymentError && <p role="alert" style={{ color: '#b91c1c', marginTop: 16 }}>{paymentError}</p>}
+            {copyMessage && <p role="status">{copyMessage}</p>}
             <div className="plan-inquiry-success-actions">
-              <Link className="pms-primary" to="/">
-                ← Return to Home
-              </Link>
-              <Link className="pms-secondary" to="/login">
-                Staff Login →
-              </Link>
+              {paymentResult?.credentials && <Link className="pms-primary" to="/login">Sign In →</Link>}
+              {!paymentResult?.credentials && <button type="button" className="pms-primary" onClick={verifyReturnedPayment} disabled={checkingPayment}>{checkingPayment ? 'Checking…' : 'Check Payment Status'}</button>}
+              {paymentResult?.credentials && <button type="button" className="pms-secondary" onClick={async () => { try { await navigator.clipboard.writeText(`Username: ${paymentResult.credentials.username || paymentResult.credentials.email || paymentResult.email}${paymentResult.credentials.temporaryPassword || paymentResult.credentials.password ? `\nTemporary password: ${paymentResult.credentials.temporaryPassword || paymentResult.credentials.password}` : ''}`); setCopyMessage('Credentials copied.') } catch { setCopyMessage('Clipboard access is unavailable. Copy the credentials above manually.') } }}>Copy Credentials</button>}
+              <Link className="pms-secondary" to="/">Return to Home</Link>
             </div>
           </div>
         ) : (
           <>
             <div className="plan-inquiry-title-wrap">
               <span className="pms-eyebrow">⌁ Pharmacy Activation &amp; Onboarding</span>
-              <h1>Choose Your Plan &amp; Connect with Super Admin</h1>
+              <h1>Choose Your Plan &amp; Subscribe</h1>
               <p>
-                Fill in your details below. Your request goes directly to the Super Admin's dashboard notifications
-                for instant review and account activation.
+                Enter your pharmacy details, pay securely with Cashfree, and get your account credentials after payment is confirmed.
               </p>
             </div>
 
@@ -424,15 +497,15 @@ export default function PlanInquiry() {
                 </ul>
 
                 <div className="plan-inquiry-preview-trust">
-                  ✓ 14-day trial &bull; Super Admin direct review &bull; Instant activation
+                  ✓ Secure Cashfree checkout &bull; Account activation after confirmed payment
                 </div>
               </aside>
 
               {/* Inquiry Message Form (Right) */}
               <main className="plan-inquiry-form-card">
                 <header className="plan-inquiry-form-header">
-                  <h2>Send Plan Request to Super Admin</h2>
-                  <p>Provide your pharmacy contact details and any special requirements.</p>
+                  <h2>Account and Pharmacy Details</h2>
+                  <p>These details are used to set up your pharmacy account after successful payment.</p>
                 </header>
 
                 {planLoadError && (
@@ -602,6 +675,7 @@ export default function PlanInquiry() {
 
                     <div className="plan-inquiry-field plan-inquiry-field--submit">
                       <label className="plan-inquiry-label-spacer" aria-hidden="true">&nbsp;</label>
+<<<<<<< HEAD
                       <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                         {!isDemoMode && price != null && (
                           <button
@@ -627,6 +701,19 @@ export default function PlanInquiry() {
                             : 'Send Request to Super Admin →'}
                         </button>
                       </div>
+=======
+                      <button
+                        type="submit"
+                        className="plan-inquiry-submit-btn"
+                        disabled={submitting || price == null}
+                      >
+                        {submitting
+                          ? 'Creating Secure Checkout...'
+                          : price == null
+                          ? 'Plan Option Unavailable'
+                          : 'Continue to Secure Payment →'}
+                      </button>
+>>>>>>> upstream/main
                     </div>
                   </div>
                 </form>

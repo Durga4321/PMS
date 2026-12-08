@@ -10,6 +10,7 @@ const unwrap = (response) => response?.data?.dashboard || response?.data || resp
 const pick = (item, keys, fallback = '-') => keys.map((key) => item?.[key]).find((value) => value !== undefined && value !== null && value !== '') ?? fallback
 const items = (source, keys) => keys.map((key) => source?.[key]).find(Array.isArray) || []
 const money = (amount) => typeof amount === 'number' ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(amount) : amount || '₹0.00'
+
 const numeric = (value) => Number(String(value ?? 0).replace(/[^0-9.-]/g, '')) || 0
 const percent = (value) => `${numeric(value) >= 0 ? '+' : ''}${numeric(value)}%`
 
@@ -68,21 +69,32 @@ function SuperAdminDashboard() {
 
   useEffect(() => {
     let active = true
-    const loadActivities = async () => {
+    let lastLoadedAt = 0
+    let inFlight = false
+    const loadActivities = async (fromFocus = false) => {
+      if (!active || inFlight) return
+      if (fromFocus && (document.visibilityState === 'hidden' || Date.now() - lastLoadedAt < 30000)) return
+      inFlight = true
       setActivitiesLoading(true)
       setActivitiesError('')
       try {
         const response = await getSuperAdminAuditLogs()
         const rows = [response, response?.data, ...['items', 'results', 'records', 'logs', 'audits'].flatMap((key) => [response?.[key], response?.data?.[key]])].find(Array.isArray) || []
-        if (active) setAuditActivities(rows)
+        if (active) {
+          setAuditActivities(rows)
+          lastLoadedAt = Date.now()
+        }
       } catch {
         if (active) setActivitiesError('Unable to load recent activities.')
       } finally {
+        inFlight = false
         if (active) setActivitiesLoading(false)
       }
     }
-    loadActivities()
-    return () => { active = false }
+    loadActivities(false)
+    const onFocus = () => loadActivities(true)
+    window.addEventListener('focus', onFocus)
+    return () => { active = false; window.removeEventListener('focus', onFocus) }
   }, [])
 
   async function loadDashboard() {
@@ -125,10 +137,7 @@ function SuperAdminDashboard() {
     })
   }
 
-  const didLoadInitialDashboard = useRef(false)
   useEffect(() => {
-    if (didLoadInitialDashboard.current) return
-    didLoadInitialDashboard.current = true
     loadDashboard()
     return () => { dashboardRequest.current += 1 }
   }, [])
@@ -375,7 +384,11 @@ function SuperAdminDashboard() {
                           <small>Pharmacies</small>
                         </div>
                         <span className="sub-rev-kpi-meta">
+<<<<<<< HEAD
                           ● {subscriptionStats.activePlansCount} Active Plans • {subscriptionStats.subscribedPercentage}% Subscribed
+=======
+                          • {subscriptionStats.activePlansCount} Active Plans • 100% Subscribed
+>>>>>>> upstream/main
                         </span>
                       </div>
                     </div>
@@ -437,7 +450,6 @@ function SuperAdminDashboard() {
                   </div>
                 </div>
               </article>
-
               <article className="reference-card-activities">
                 <div className="charts-header">
                   <div className="charts-header-left">

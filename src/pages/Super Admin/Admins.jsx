@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { confirmAction } from '../../components/confirmAction'
 import { useToast } from '../../components/ToastProvider'
 import RowActions from '../../components/RowActions'
@@ -190,6 +190,7 @@ function Admins() {
   const [roleOptions, setRoleOptions] = useState([])
   const [pharmacyOptions, setPharmacyOptions] = useState([])
   const [query, setQuery] = useState('')
+  const deferredQuery = useDeferredValue(query)
   const [statusFilter, setStatusFilter] = useState('All')
   const [filterDropdownOpen, setFilterDropdownOpen] = useState(false)
   const [page, setPage] = useState(1)
@@ -206,7 +207,7 @@ function Admins() {
   const didLoadInitialData = useRef(false)
 
   const filteredAdmins = useMemo(() => {
-    const q = query.trim().toLowerCase()
+    const q = deferredQuery.trim().toLowerCase()
     return admins.filter((admin) => {
       // 1. Status Filter
       const adminStatus = String(getStatus(admin)).toLowerCase()
@@ -214,7 +215,7 @@ function Admins() {
         return false
       }
 
-      // 2. Query Filter (Name, Email, Pharmacy, City, Mobile)
+      // 2. Query Filter (Name, Email, Pharmacy, City, Location, Mobile, Status, Role)
       if (!q) return true
 
       const name = getName(admin).toLowerCase()
@@ -223,6 +224,7 @@ function Admins() {
       const city = String(getValue(admin, ['city', 'City'], '')).toLowerCase()
       const location = String(getLocation(admin) || '').toLowerCase()
       const mobile = String(getMobileNumber(admin) || '').toLowerCase()
+      const roleName = String(admin?.roleName || admin?.role?.name || admin?.role || '').toLowerCase()
 
       return (
         name.includes(q) ||
@@ -231,10 +233,11 @@ function Admins() {
         city.includes(q) ||
         location.includes(q) ||
         mobile.includes(q) ||
-        JSON.stringify(admin).toLowerCase().includes(q)
+        roleName.includes(q) ||
+        adminStatus.includes(q)
       )
     })
-  }, [admins, query, statusFilter, pharmacyOptions])
+  }, [admins, deferredQuery, statusFilter, pharmacyOptions])
 
   useEffect(() => {
     setPage(1)
@@ -292,10 +295,11 @@ function Admins() {
     if (didLoadInitialData.current) return
     didLoadInitialData.current = true
 
-    loadAdmins().finally(() => {
-      loadRoleOptions()
-      loadPharmacyOptions()
-    })
+    Promise.allSettled([
+      loadAdmins(),
+      loadRoleOptions(),
+      loadPharmacyOptions(),
+    ])
   }, [loadAdmins, loadRoleOptions, loadPharmacyOptions])
 
   function openCreate() {
@@ -429,7 +433,7 @@ function Admins() {
               {loading ? (
                 <p>Loading pharmacy admins...</p>
               ) : error ? (
-                <p className="admins-header-error">Failed to load admins</p>
+                <p className="admins-header-error"></p>
               ) : (
                 <p>{filteredAdmins.length} {filteredAdmins.length === 1 ? 'admin' : 'admins'} found</p>
               )}

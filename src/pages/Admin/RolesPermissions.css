@@ -291,51 +291,15 @@
 }
 
 .admin-grid-module-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
   background: #f1f5f9;
   color: #475569;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-}
-
-.admin-grid-module-icon.badge-blue {
-  background: #eff6ff;
-  color: #2563eb;
-  border: 1px solid #dbeafe;
-}
-
-.admin-grid-module-icon.badge-rose {
-  background: #fff1f2;
-  color: #e11d48;
-  border: 1px solid #ffe4e6;
-}
-
-.admin-grid-module-icon.badge-emerald {
-  background: #ecfdf5;
-  color: #059669;
-  border: 1px solid #a7f3d0;
-}
-
-.admin-grid-module-icon.badge-amber {
-  background: #fffbeb;
-  color: #d97706;
-  border: 1px solid #fef3c7;
-}
-
-.admin-grid-module-icon.badge-cyan {
-  background: #ecfeff;
-  color: #0891b2;
-  border: 1px solid #cffafe;
-}
-
-.admin-grid-module-icon.badge-purple {
-  background: #faf5ff;
-  color: #9333ea;
-  border: 1px solid #f3e8ff;
 }
 
 .admin-grid-module-name {
