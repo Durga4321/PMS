@@ -744,9 +744,6 @@ function Users({ initialAdd = false }) {
               <h2>{editing ? 'Edit Pharmacist Profile' : 'New Pharmacist Registration'}</h2>
               <p>Fields marked with * are required.</p>
             </div>
-            <button className="btn-primary pharmacist-header-submit" type="submit" form="pharmacist-create-form" disabled={saving}>
-              {saving ? 'Saving...' : editing ? 'Save Changes' : 'Create Pharmacist'}
-            </button>
           </div>
 
           <form id="pharmacist-create-form" onSubmit={handleSave} noValidate autoComplete="off" className="pharmacist-screen-form">

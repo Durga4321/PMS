@@ -6,6 +6,64 @@
   margin-top: 20px;
 }
 
+.transfer-layout-container .dispense-table-panel {
+  min-width: 0;
+  padding: 18px 20px;
+  border: 1px solid var(--pms-border, #e2e8f0);
+  border-radius: 16px;
+  background: var(--pms-surface, #ffffff);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, .045);
+  box-sizing: border-box;
+}
+
+.transfer-record-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  margin: 0 0 14px;
+}
+
+.transfer-record-header h2 {
+  margin: 0;
+  color: var(--pms-text, #0f172a);
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.transfer-record-header > button { flex: 0 0 auto; margin: 0; }
+
+.transfer-layout-container .transfer-record-filters {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-height: 48px;
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.transfer-search-wrap { width: min(100%, 520px); max-width: 520px; }
+.transfer-search-wrap input { min-height: 44px; font-size: 14px; }
+
+.transfer-layout-container .branch-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--pms-border, #e2e8f0);
+  border-radius: 10px;
+}
+
+.transfer-layout-container .branch-table-wrap table { min-width: 980px; }
+.transfer-layout-container .dispense-empty-state { padding: 18px 14px; text-align: left; }
+.transfer-layout-container .dispense-empty-state h3 { margin: 0 0 8px; color: var(--pms-text, #0f172a); font-size: 16px; }
+.transfer-layout-container .dispense-empty-state p { margin: 0; color: var(--pms-muted, #64748b); font-size: 14px; line-height: 1.5; }
+
 /* Summary Cards Grid */
 .transfer-summary-grid {
   display: grid;
@@ -342,6 +400,12 @@
 }
 
 @media (max-width: 640px) {
+  .transfer-layout-container .dispense-table-panel { padding: 14px; }
+  .transfer-record-header { align-items: stretch; flex-direction: column; }
+  .transfer-record-header > button { width: 100%; justify-content: center; }
+  .transfer-record-header h2 { font-size: 21px; }
+  .transfer-layout-container .transfer-record-filters { min-height: auto; }
+  .transfer-search-wrap { max-width: 100%; }
   .transfer-summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -375,11 +439,6 @@
 .transfer-layout-container .transfer-summary-icon-wrap svg { width: 18px; height: 18px; stroke-width: 2.2; }
 .transfer-layout-container .transfer-summary-card label { font-size: 10px; }
 .transfer-layout-container .transfer-summary-card span { font-size: 20px; font-weight: 700; }
-.transfer-record-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
-.transfer-record-header h2 { margin: 0; }
-.transfer-record-header > button { margin-left: auto; }
-.transfer-layout-container .dispense-table-panel .transfer-record-filters { padding: 0 0 12px; margin: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-
 /* Searchable Combobox for Medicine Selection */
 .transfer-combobox-wrap {
   position: relative;
