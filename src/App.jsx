@@ -8,49 +8,93 @@ import { hasPermission, readAdminPermissions } from './config/permissions'
 import './App.css'
 import './components/RoleScreenStyles.css'
 
-const PmsLanding = lazy(() => import('./pages/PmsLanding'))
-const PlanInquiry = lazy(() => import('./pages/PlanInquiry'))
-const AcceptInvitation = lazy(() => import('./pages/AcceptInvitation'))
-const ForgotPassword = lazy(() => import('./pages/ForgotPassword'))
-const ResetPassword = lazy(() => import('./pages/ResetPassword'))
-const VerifyOTP = lazy(() => import('./pages/VerifyOTP'))
+const CHUNK_RELOAD_STORAGE_KEY = 'pms_chunk_reload_at'
+const CHUNK_RELOAD_COOLDOWN_MS = 10000
 
-const SuperAdminDashboard = lazy(() => import('./pages/Super Admin/SuperAdminDashboard'))
-const UsersPermissions = lazy(() => import('./pages/Super Admin/UsersPermissions'))
-const Medicines = lazy(() => import('./pages/Super Admin/Medicines'))
-const SystemSettings = lazy(() => import('./pages/Super Admin/SystemSettings'))
-const Reports = lazy(() => import('./pages/Super Admin/Reports'))
-const ActivityLogs = lazy(() => import('./pages/Super Admin/Audit Logs'))
-const Notifications = lazy(() => import('./pages/Super Admin/Notifications'))
-const SubscriptionPlans = lazy(() => import('./pages/Super Admin/SubscriptionPlans'))
-const Admins = lazy(() => import('./pages/Super Admin/Admins'))
-const SuperAdminProfile = lazy(() => import('./pages/Super Admin/SuperAdminProfile'))
+function isDynamicImportError(error) {
+  const message = String(error?.message || error || '')
+  return (
+    message.includes('Failed to fetch dynamically imported module') ||
+    message.includes('Importing a module script failed') ||
+    message.includes('error loading dynamically imported module') ||
+    error?.name === 'ChunkLoadError'
+  )
+}
 
-const AdminDashboard = lazy(() => import('./pages/Admin/AdminDashboard'))
-const AdminUsers = lazy(() => import('./pages/Admin/Users'))
-const AdminRolesPermissions = lazy(() => import('./pages/Admin/RolesPermissions'))
-const AdminMedicines = lazy(() => import('./pages/Admin/Medicines'))
-const AdminPharmacies = lazy(() => import('./pages/Admin/Pharmacies'))
-const AdminBranches = lazy(() => import('./pages/Admin/Branches'))
-const AdminStock = lazy(() => import('./pages/Admin/Stock'))
-const AdminPrescriptions = lazy(() => import('./pages/Admin/Prescriptions'))
-const AdminDispensing = lazy(() => import('./pages/Admin/Dispensing'))
-const AdminExpiryAlerts = lazy(() => import('./pages/Admin/ExpiryAlerts'))
-const AdminReports = lazy(() => import('./pages/Admin/Reports'))
-const AdminSettings = lazy(() => import('./pages/Admin/Settings'))
-const AdminSuppliers = lazy(() => import('./pages/Admin/Suppliers'))
-const AdminPurchaseOrders = lazy(() => import('./pages/Admin/PurchaseOrders'))
-const AdminStockTransfers = lazy(() => import('./pages/Admin/StockTransfers'))
-const AdminNotifications = lazy(() => import('./pages/Admin/Notifications'))
+function lazyWithRetry(importer) {
+  return lazy(async () => {
+    try {
+      return await importer()
+    } catch (error) {
+      if (!isDynamicImportError(error)) throw error
 
-const PharmacistDashboard = lazy(() => import('./pages/Pharmacist/Dashboard'))
-const PharmacistDispensing = lazy(() => import('./pages/Pharmacist/Dispensing'))
-const DispensingHistory = lazy(() => import('./pages/Pharmacist/Dispensing').then((m) => ({ default: m.DispensingHistory })))
-const PharmacistMedicines = lazy(() => import('./pages/Pharmacist/Medicines'))
-const PharmacistBills = lazy(() => import('./pages/Pharmacist/Bills'))
-const PharmacistReturns = lazy(() => import('./pages/Pharmacist/Returns'))
-const PharmacistReports = lazy(() => import('./pages/Pharmacist/Reports'))
-const PharmacistNotifications = lazy(() => import('./pages/Pharmacist/Notifications'))
+      // Brief retry handles transient Vite dev server restarts (e.g. after vite.config.js edits).
+      await new Promise((resolve) => window.setTimeout(resolve, 250))
+      try {
+        return await importer()
+      } catch (retryError) {
+        if (!isDynamicImportError(retryError)) throw retryError
+
+        try {
+          const lastReload = Number(sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY) || 0)
+          const now = Date.now()
+          if (!lastReload || now - lastReload > CHUNK_RELOAD_COOLDOWN_MS) {
+            sessionStorage.setItem(CHUNK_RELOAD_STORAGE_KEY, String(now))
+            window.location.reload()
+            return new Promise(() => {})
+          }
+        } catch {
+          // Ignore storage access errors and fall through to ErrorBoundary.
+        }
+        throw retryError
+      }
+    }
+  })
+}
+
+const PmsLanding = lazyWithRetry(() => import('./pages/PmsLanding'))
+const PlanInquiry = lazyWithRetry(() => import('./pages/PlanInquiry'))
+const AcceptInvitation = lazyWithRetry(() => import('./pages/AcceptInvitation'))
+const ForgotPassword = lazyWithRetry(() => import('./pages/ForgotPassword'))
+const ResetPassword = lazyWithRetry(() => import('./pages/ResetPassword'))
+const VerifyOTP = lazyWithRetry(() => import('./pages/VerifyOTP'))
+
+const SuperAdminDashboard = lazyWithRetry(() => import('./pages/Super Admin/SuperAdminDashboard'))
+const UsersPermissions = lazyWithRetry(() => import('./pages/Super Admin/UsersPermissions'))
+const Medicines = lazyWithRetry(() => import('./pages/Super Admin/Medicines'))
+const SystemSettings = lazyWithRetry(() => import('./pages/Super Admin/SystemSettings'))
+const Reports = lazyWithRetry(() => import('./pages/Super Admin/Reports'))
+const ActivityLogs = lazyWithRetry(() => import('./pages/Super Admin/Audit Logs'))
+const Notifications = lazyWithRetry(() => import('./pages/Super Admin/Notifications'))
+const SubscriptionPlans = lazyWithRetry(() => import('./pages/Super Admin/SubscriptionPlans'))
+const Admins = lazyWithRetry(() => import('./pages/Super Admin/Admins'))
+const SuperAdminProfile = lazyWithRetry(() => import('./pages/Super Admin/SuperAdminProfile'))
+
+const AdminDashboard = lazyWithRetry(() => import('./pages/Admin/AdminDashboard'))
+const AdminUsers = lazyWithRetry(() => import('./pages/Admin/Users'))
+const AdminRolesPermissions = lazyWithRetry(() => import('./pages/Admin/RolesPermissions'))
+const AdminMedicines = lazyWithRetry(() => import('./pages/Admin/Medicines'))
+const AdminPharmacies = lazyWithRetry(() => import('./pages/Admin/Pharmacies'))
+const AdminBranches = lazyWithRetry(() => import('./pages/Admin/Branches'))
+const AdminStock = lazyWithRetry(() => import('./pages/Admin/Stock'))
+const AdminPrescriptions = lazyWithRetry(() => import('./pages/Admin/Prescriptions'))
+const AdminDispensing = lazyWithRetry(() => import('./pages/Admin/Dispensing'))
+const AdminExpiryAlerts = lazyWithRetry(() => import('./pages/Admin/ExpiryAlerts'))
+const AdminReports = lazyWithRetry(() => import('./pages/Admin/Reports'))
+const AdminSettings = lazyWithRetry(() => import('./pages/Admin/Settings'))
+const AdminSuppliers = lazyWithRetry(() => import('./pages/Admin/Suppliers'))
+const AdminPurchaseOrders = lazyWithRetry(() => import('./pages/Admin/PurchaseOrders'))
+const AdminStockTransfers = lazyWithRetry(() => import('./pages/Admin/StockTransfers'))
+const AdminNotifications = lazyWithRetry(() => import('./pages/Admin/Notifications'))
+
+const PharmacistDashboard = lazyWithRetry(() => import('./pages/Pharmacist/Dashboard'))
+const PharmacistDispensing = lazyWithRetry(() => import('./pages/Pharmacist/Dispensing'))
+const DispensingHistory = lazyWithRetry(() => import('./pages/Pharmacist/Dispensing').then((m) => ({ default: m.DispensingHistory })))
+const PharmacistMedicines = lazyWithRetry(() => import('./pages/Pharmacist/Medicines'))
+const PharmacistBills = lazyWithRetry(() => import('./pages/Pharmacist/Bills'))
+const PharmacistReturns = lazyWithRetry(() => import('./pages/Pharmacist/Returns'))
+const PharmacistReports = lazyWithRetry(() => import('./pages/Pharmacist/Reports'))
+const PharmacistNotifications = lazyWithRetry(() => import('./pages/Pharmacist/Notifications'))
 
 function RouteLoadingFallback() {
   return (
