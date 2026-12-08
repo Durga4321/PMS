@@ -25,6 +25,12 @@ const roles = [
   ['▤', 'Branch Manager', 'Branch operations, staff, inventory, and reports.'],
 ]
 
+const testimonials = [
+  ['RS', 'Dr. Rajesh Sharma', 'Sanjeevani Care Hospital', '“Fewer stock errors and smoother dispensing. PMS has made our pharmacy operations much more organized.”'],
+  ['PN', 'Dr. Priya Nair', 'Arogya Multi-Speciality', '“Billing is faster, prescription handling is seamless, and we get real-time reports across branches.”'],
+  ['KR', 'Dr. Karthik Reddy', 'Sri Sai MedCare Hospital', '“A complete and reliable system for our hospital pharmacy. The role-based access and branch control work really well.”'],
+]
+
 function Logo({ light = false }) {
   return <Link className={`pms-logo${light ? ' pms-logo--light' : ''}`} to="/">
     <span className="pms-logo-mark">+</span><span><strong>PMS</strong><small>Pharmacy Management System</small></span>
@@ -104,7 +110,7 @@ function PmsLanding() {
 
     <section className="pms-section pms-showcase" id="reports"><div className="pms-showcase-copy"><span className="pms-eyebrow">A closer look</span><h2>PMS in Action</h2><p>A powerful, all-in-one solution to manage your pharmacy end-to-end, from stock to dispensing, billing, and multi-branch operations.</p><ul><li>Live inventory & stock movement</li><li>Fast & accurate billing</li><li>Dispensing queue & prescription history</li><li>Branch-wise insights & reports</li></ul></div><div className="pms-showcase-visual"><DashboardMockup compact /><div className="pms-showcase-bottle pms-bottle"><b>+</b><small>MEDICINE</small></div></div><div className="pms-insights"><article><b>₹</b><span>Billing Summary<strong>₹46,600　<em>+12.4%</em></strong></span></article><article><b>▱</b><span>Branch Insights<strong>8 Branches　<em>+18.9%</em></strong></span></article><article><b>⌁</b><span>Dispensing Queue<strong>16 Pending　<em>Live</em></strong></span></article></div></section>
 
-    <section className="pms-section pms-testimonials"><div className="pms-section-heading"><span className="pms-eyebrow">Trusted by healthcare teams</span><h2>What Our Users Say</h2><p>Example feedback from teams using a connected pharmacy workflow.</p></div><div className="pms-testimonial-grid">{[['DR','Dr. Ramesh Roy','City Care Hospital','“Fewer stock errors and smoother dispensing. PMS has made our pharmacy operations much more organized.”'],['MS','Dr. Meera Dev','Sunrise Multi-Speciality','“Billing is faster, prescription handling is seamless, and we get real-time reports across branches.”'],['AK','Dr. Arun Kumar','HealthFirst Hospital','“A complete and reliable system for our hospital pharmacy. The role-based access and branch control work really well.”']].map(([avatar,name,org,quote]) => <article key={name}><span className="pms-avatar">{avatar}</span><div><b>★★★★★</b><p>{quote}</p><strong>{name}</strong><small>{org}</small></div></article>)}</div></section>
+    <section className="pms-section pms-testimonials"><div className="pms-section-heading"><span className="pms-eyebrow">Trusted by healthcare teams</span><h2>What Our Users Say</h2><p>Example feedback from teams using a connected pharmacy workflow.</p></div><div className="pms-testimonial-marquee"><div className="pms-testimonial-grid pms-testimonial-track">{[...testimonials, ...testimonials].map(([avatar,name,org,quote], index) => <article key={`${name}-${index}`} aria-hidden={index >= testimonials.length ? 'true' : undefined}><span className="pms-avatar">{avatar}</span><div className="pms-testimonial-body"><strong>{name}</strong><small>{org}</small><p>{quote}</p></div></article>)}</div></div></section>
 
     <section className="pms-section pms-pricing" id="pricing">
       <div className="pms-section-heading pms-centered">

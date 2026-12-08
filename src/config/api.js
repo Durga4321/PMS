@@ -4796,24 +4796,6 @@ export const getPublicSubscriptionPlans = (options = {}) =>
     ...options,
   })
 
-// Public request for a product demonstration and video delivery by email.
-export const submitPublicDemoRequest = (payload, options = {}) =>
-  request('public/demo-requests', {
-    publicRequest: true,
-    method: 'POST',
-    body: JSON.stringify(apiPayload(payload)),
-    ...options,
-  })
-
-// Public self-service subscription checkout. The backend calculates the authoritative price.
-export const createPublicSubscriptionCheckout = (payload, options = {}) =>
-  request('public/pharmacy-subscriptions/checkout', {
-    publicRequest: true,
-    method: 'POST',
-    body: JSON.stringify(apiPayload(payload)),
-    ...options,
-  })
-
 // Verifies the Cashfree order and provisions the account only after confirmed payment.
 export const verifyPublicSubscriptionPayment = (payload, options = {}) =>
   request('public/pharmacy-subscriptions/checkout/verify', {
@@ -4836,6 +4818,36 @@ export const submitSubscriptionRequest = (payload, options = {}) =>
 // POST /api/public/pharmacy-subscription-invitations/accept
 export const acceptSubscriptionInvitation = (payload, options = {}) =>
   request('public/pharmacy-subscription-invitations/accept', {
+    publicRequest: true,
+    method: 'POST',
+    body: JSON.stringify(apiPayload(payload)),
+    ...options,
+  })
+
+// 4a. Public: Request demo video link
+// POST /api/public/demo-requests
+export const submitPublicDemoRequest = (payload, options = {}) =>
+  request('public/demo-requests', {
+    publicRequest: true,
+    method: 'POST',
+    body: JSON.stringify(apiPayload(payload)),
+    ...options,
+  })
+
+// 4b. Public: Create Cashfree checkout order for self-serve subscription
+// POST /api/public/pharmacy-subscriptions/checkout
+export const createPublicSubscriptionCheckout = (payload, options = {}) =>
+  request('public/pharmacy-subscriptions/checkout', {
+    publicRequest: true,
+    method: 'POST',
+    body: JSON.stringify(apiPayload(payload)),
+    ...options,
+  })
+
+// 4c. Public: Verify Cashfree checkout order and provision account
+// POST /api/public/pharmacy-subscriptions/checkout/verify
+export const verifyPublicSubscriptionCheckout = (payload, options = {}) =>
+  request('public/pharmacy-subscriptions/checkout/verify', {
     publicRequest: true,
     method: 'POST',
     body: JSON.stringify(apiPayload(payload)),

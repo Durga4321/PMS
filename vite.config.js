@@ -34,6 +34,9 @@ export default defineConfig(({ mode }) => {
     server: {
       host: '0.0.0.0',
       port: 5000,
+      watch: {
+        ignored: ['**/.vs/**', '**/Backend/**', '**/obj/**', '**/bin/**'],
+      },
       proxy: {
         '/api': {
           target: apiTarget,
