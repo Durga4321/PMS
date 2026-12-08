@@ -16,6 +16,7 @@ namespace AuthDemo.Controllers;
 [Route("api/pharmacy-super-admin/subscription-requests")]
 public sealed class PharmacySubscriptionRequestsController(
     AppDbContext db, IConfiguration configuration, IEmailService email, PharmacySubscriptionCashfree gateway,
+    PharmacySubscriptionProvisioningService provisioning,
     ILogger<PharmacySubscriptionRequestsController> logger) : ControllerBase
 {
     [HttpGet]
@@ -146,7 +147,7 @@ public sealed class PharmacySubscriptionRequestsController(
     [HttpPost(PharmacySubscriptionCashfree.WebhookPath)]
     public async Task<IActionResult> PaymentWebhook(CancellationToken ct)
     {
-        if (!gateway.IsConfigured)
+        if (!gateway.IsOrderGatewayConfigured)
             return StatusCode(503);
 
         using var body = new MemoryStream();
@@ -156,15 +157,43 @@ public sealed class PharmacySubscriptionRequestsController(
             Request.Headers["x-webhook-signature"].ToString(), gateway.Secret!))
             return Unauthorized();
 
-        string? reference;
-        try { reference = PmsCashfreeSupport.ReadPaidLinkEvent(raw); }
+        string? orderId = null;
+        string? linkReference = null;
+        try
+        {
+            using var json = JsonDocument.Parse(raw);
+            var root = json.RootElement;
+            orderId = PmsCashfreeOrders.ReadSuccessfulOrderEvent(root);
+            if (orderId is null)
+                linkReference = PmsCashfreeSupport.ReadPaidLinkEvent(raw);
+        }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
         { return BadRequest(); }
-        if (reference is null || !reference.StartsWith(PharmacySubscriptionCashfree.ReferencePrefix, StringComparison.Ordinal))
+
+        if (orderId is not null && orderId.StartsWith(PharmacySubscriptionCashfree.ReferencePrefix, StringComparison.Ordinal))
+        {
+            var checkoutRequest = await db.PharmacySubscriptionRequests.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.PaymentReference == orderId, ct);
+            if (checkoutRequest is null)
+                return Ok();
+
+            var cashfreeOrder = await gateway.FindOrderAsync(orderId, ct);
+            if (cashfreeOrder is null ||
+                !cashfreeOrder.Matches(orderId, checkoutRequest.QuotedAmountPaise / 100m) ||
+                !string.Equals(cashfreeOrder.Status, "PAID", StringComparison.OrdinalIgnoreCase))
+            {
+                return Ok();
+            }
+
+            await provisioning.ProvisionFromPaidOrderAsync(checkoutRequest.Id, ct);
+            return Ok();
+        }
+
+        if (linkReference is null || !linkReference.StartsWith(PharmacySubscriptionCashfree.ReferencePrefix, StringComparison.Ordinal))
             return Ok();
 
         var request = await db.PharmacySubscriptionRequests.AsNoTracking()
-            .SingleOrDefaultAsync(x => x.PaymentReference == reference, ct);
+            .SingleOrDefaultAsync(x => x.PaymentReference == linkReference, ct);
         if (request is null)
             return Ok();
 

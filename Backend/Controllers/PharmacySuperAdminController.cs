@@ -2136,18 +2136,71 @@ public class PharmacySuperAdminController : ControllerBase
     [HttpGet("dashboard")]
     public async Task<IActionResult> Dashboard()
     {
-        // Super Admin sees operational counts only, never prices or sales.
-        var monthStart = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1);
+        // Super Admin sees operational counts and platform subscription metrics only, never branch sales.
+        var now = DateTime.UtcNow;
+        var monthStart = new DateTime(now.Year, now.Month, 1);
         var pharmacies = _db.Pharmacies.AsNoTracking();
         var branches = _db.Branches.AsNoTracking().Where(b => b.PharmacyId.HasValue);
         var admins = _db.Users.AsNoTracking().Where(u => u.Role == "PharmacyAdmin");
+
+        var totalPharmacies = await pharmacies.CountAsync();
+
+        var allPlans = await _db.PharmacySubscriptionPlans.AsNoTracking()
+            .OrderBy(p => p.Id)
+            .ToListAsync();
+        var publishedPlans = allPlans.Where(p => p.IsPublished).ToList();
+        var displayPlans = publishedPlans.Count > 0 ? publishedPlans : allPlans;
+
+        var rawActiveSubs = await _db.PharmacySubscriptionRequests.AsNoTracking()
+            .Where(r => (r.Status == "Paid" || r.Status == "Approved" || r.Status == "Active")
+                        && (r.ExpiresAt == null || r.ExpiresAt > now))
+            .ToListAsync();
+
+        var uniqueActiveSubs = rawActiveSubs
+            .GroupBy(r => r.PharmacyId.HasValue ? $"p:{r.PharmacyId.Value}" : $"r:{r.Id}")
+            .Select(g => g.OrderByDescending(x => x.Id).First())
+            .ToList();
+
+        var planBreakdown = displayPlans.Select(plan =>
+        {
+            var interval = Math.Max(1, plan.BillingIntervalMonths);
+            var monthlyPrice = Math.Round(((plan.AmountPaise ?? 0) / 100m) / interval, 2);
+            var subs = uniqueActiveSubs.Where(s => s.PlanId == plan.Id).ToList();
+            var revenueGenerated = Math.Round(subs.Sum(s =>
+            {
+                var subInterval = Math.Max(1, s.BillingIntervalMonths > 0 ? s.BillingIntervalMonths : interval);
+                var amountInr = s.QuotedAmountPaise > 0
+                    ? s.QuotedAmountPaise / 100m
+                    : (plan.AmountPaise ?? 0) / 100m;
+                return amountInr / subInterval;
+            }), 2);
+
+            return new
+            {
+                plan.Id,
+                plan.Code,
+                plan.Name,
+                plan.IsPublished,
+                BillingIntervalMonths = interval,
+                MonthlyPrice = monthlyPrice,
+                SubscriberCount = subs.Count,
+                RevenueGenerated = revenueGenerated
+            };
+        }).ToList();
+
+        var totalActiveSubs = uniqueActiveSubs.Count;
+        var subscribedPercentage = totalPharmacies > 0
+            ? Math.Round(Math.Min(100.0, (double)totalActiveSubs / totalPharmacies * 100.0), 0)
+            : 0.0;
+        var monthlyTotal = planBreakdown.Sum(p => p.RevenueGenerated);
+        var annualTotal = monthlyTotal * 12m;
 
         return Ok(new
         {
             Success = true,
             Summary = new
             {
-                TotalPharmacies = await pharmacies.CountAsync(),
+                TotalPharmacies = totalPharmacies,
                 ActivePharmacies = await pharmacies.CountAsync(p => p.IsActive && !p.IsDeleted),
                 InactivePharmacies = await pharmacies.CountAsync(p => !p.IsActive || p.IsDeleted),
                 TotalBranches = await branches.CountAsync(),
@@ -2157,6 +2210,15 @@ public class PharmacySuperAdminController : ControllerBase
                 ActiveAdmins = await admins.CountAsync(u => u.IsActive),
                 InactiveAdmins = await admins.CountAsync(u => !u.IsActive),
                 NewPharmaciesThisMonth = await pharmacies.CountAsync(p => p.CreatedAt >= monthStart)
+            },
+            SubscriptionSummary = new
+            {
+                TotalActiveSubscriptions = totalActiveSubs,
+                ActivePlansCount = displayPlans.Count,
+                SubscribedPercentage = subscribedPercentage,
+                MonthlyRecurringRevenue = monthlyTotal,
+                ProjectedAnnualRevenue = annualTotal,
+                Plans = planBreakdown
             },
             Message = "Platform administration overview. Pharmacy financial information is restricted to pharmacy administrators."
         });

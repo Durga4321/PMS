@@ -30,6 +30,44 @@ public sealed class AcceptPharmacyInvitationRequest : IValidatableObject
     }
 }
 
+public sealed class PublicPharmacyCheckoutRequest : IValidatableObject
+{
+    [Range(1, int.MaxValue)] public int PlanId { get; init; }
+    public string? BillingCycle { get; init; }
+    public string? BillingFrequency { get; init; }
+    [Required, StringLength(150)] public string FullName { get; init; } = "";
+    [Required, StringLength(200, MinimumLength = 2)] public string PharmacyName { get; init; } = "";
+    [Required, EmailAddress, StringLength(256)] public string Email { get; init; } = "";
+    [Required, Phone, StringLength(20)] public string Phone { get; init; } = "";
+    [StringLength(100)] public string? City { get; init; }
+    [Range(1, int.MaxValue)] public int? BranchCount { get; init; }
+    [Required, StringLength(1000)] public string ReturnUrl { get; init; } = "";
+    [Required, StringLength(100, MinimumLength = 8)] public string IdempotencyKey { get; init; } = "";
+
+    public string ResolveBillingCycle() =>
+        (!string.IsNullOrWhiteSpace(BillingCycle) ? BillingCycle : BillingFrequency ?? "")
+            .Trim().ToLowerInvariant();
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        var cycle = ResolveBillingCycle();
+        if (cycle is not ("monthly" or "annual"))
+            yield return new ValidationResult("BillingCycle must be 'monthly' or 'annual'.", new[] { nameof(BillingCycle) });
+
+        if (!Uri.TryCreate(ReturnUrl, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttps && !(uri.IsLoopback && uri.Scheme == Uri.UriSchemeHttp)))
+        {
+            yield return new ValidationResult("ReturnUrl must be a valid HTTPS URL (or loopback HTTP for local development).", new[] { nameof(ReturnUrl) });
+        }
+    }
+}
+
+public sealed class VerifyPharmacyCheckoutRequest
+{
+    [Required, StringLength(40, MinimumLength = 8)] public string OrderId { get; init; } = "";
+    [Required, RegularExpression("^[A-Fa-f0-9]{64}$")] public string ReturnToken { get; init; } = "";
+}
+
 internal static class PharmacyPublicPlanPricing
 {
     public static long? AnnualAmountPaise(PharmacySubscriptionPlan plan) =>

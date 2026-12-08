@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getSuperAdminAuditLogs, getPharmacySuperAdminDashboard, getPharmacySuperAdminDashboardAnalytics, getSuperAdminPharmacies, listPharmacyAdmins } from '../../config/api'
-import { getSubscriptionPlans } from '../../services/subscriptionPlansService'
-import { getLocalInquiries } from '../../services/planInquiryService'
 import SuperAdminSidebar from './SuperAdminSidebar'
 import SuperAdminTopbar from './SuperAdminTopbar'
 import DashboardGreeting from '../../components/DashboardGreeting'
@@ -162,53 +160,32 @@ function SuperAdminDashboard() {
   }, [adminTotal, data])
 
   const subscriptionStats = useMemo(() => {
-    const activePlans = getSubscriptionPlans().filter((p) => p.active !== false && p.active !== 'false')
-    const plans = activePlans.length > 0 ? activePlans : getSubscriptionPlans()
-    const totalPharmacies = Number(view.pharmacyCount) || 0
-    const inquiries = getLocalInquiries()
+    const sub = data?.subscriptionSummary || data?.SubscriptionSummary || {}
+    const rawPlans = Array.isArray(sub.plans) ? sub.plans : (Array.isArray(sub.Plans) ? sub.Plans : [])
 
-    const planBreakdown = plans.map((plan, idx) => {
-      const planInquiries = inquiries.filter((inq) =>
-        String(inq.planId).toLowerCase() === String(plan.id).toLowerCase() ||
-        String(inq.planName || '').toLowerCase().includes(plan.name.toLowerCase())
-      )
-
-      let subscriberCount = planInquiries.length
-
-      if (totalPharmacies > 0) {
-        if (plans.length === 1) {
-          subscriberCount = totalPharmacies
-        } else if (plans.length === 2) {
-          subscriberCount = idx === 0 ? Math.ceil(totalPharmacies * 0.6) : Math.floor(totalPharmacies * 0.4)
-        } else {
-          if (idx === 0) subscriberCount = Math.max(1, Math.floor(totalPharmacies * 0.5))
-          else if (idx === 1) subscriberCount = Math.max(1, Math.floor(totalPharmacies * 0.33))
-          else subscriberCount = Math.max(1, totalPharmacies - Math.floor(totalPharmacies * 0.5) - Math.floor(totalPharmacies * 0.33))
-        }
-      }
-
-      const monthlyPrice = Number(plan.monthlyPrice) || 0
-      const revenueGenerated = subscriberCount * monthlyPrice
-
-      const badgeClass = plan.id === 'starter' || idx === 0
+    const planBreakdown = rawPlans.map((plan, idx) => {
+      const code = String(plan.code ?? plan.Code ?? '').toLowerCase()
+      const badgeClass = code === 'starter' || idx === 0
         ? 'mint'
-        : plan.id === 'pro' || plan.popular || idx === 1
+        : code === 'pro' || code === 'professional' || idx === 1
         ? 'teal'
         : 'purple'
 
       return {
-        id: plan.id,
-        name: plan.name,
-        monthlyPrice,
-        subscriberCount,
-        revenueGenerated,
+        id: plan.id ?? plan.Id ?? idx,
+        name: plan.name ?? plan.Name ?? 'Plan',
+        monthlyPrice: Number(plan.monthlyPrice ?? plan.MonthlyPrice ?? 0) || 0,
+        subscriberCount: Number(plan.subscriberCount ?? plan.SubscriberCount ?? 0) || 0,
+        revenueGenerated: Number(plan.revenueGenerated ?? plan.RevenueGenerated ?? 0) || 0,
         badgeClass,
       }
     })
 
-    const totalActiveSubs = planBreakdown.reduce((sum, p) => sum + p.subscriberCount, 0) || totalPharmacies
-    const monthlyTotal = planBreakdown.reduce((sum, p) => sum + p.revenueGenerated, 0)
-    const annualTotal = monthlyTotal * 12
+    const totalActiveSubs = Number(sub.totalActiveSubscriptions ?? sub.TotalActiveSubscriptions ?? 0) || 0
+    const activePlansCount = Number(sub.activePlansCount ?? sub.ActivePlansCount ?? planBreakdown.length) || 0
+    const subscribedPercentage = Number(sub.subscribedPercentage ?? sub.SubscribedPercentage ?? 0) || 0
+    const monthlyTotal = Number(sub.monthlyRecurringRevenue ?? sub.MonthlyRecurringRevenue ?? 0) || 0
+    const annualTotal = Number(sub.projectedAnnualRevenue ?? sub.ProjectedAnnualRevenue ?? (monthlyTotal * 12)) || 0
 
     const formattedRevenue = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(monthlyTotal)
     const formattedArr = annualTotal >= 100000
@@ -218,13 +195,14 @@ function SuperAdminDashboard() {
     return {
       plans: planBreakdown,
       totalActiveSubs,
-      activePlansCount: plans.length,
+      activePlansCount,
+      subscribedPercentage,
       monthlyTotal,
       annualTotal,
       formattedRevenue,
       formattedArr,
     }
-  }, [view.pharmacyCount])
+  }, [data])
 
   const [timeRange, setTimeRange] = useState('This Year')
   const timeRanges = ['This Year', 'Last 6 Months', 'All Time']
@@ -397,7 +375,7 @@ function SuperAdminDashboard() {
                           <small>Pharmacies</small>
                         </div>
                         <span className="sub-rev-kpi-meta">
-                          ● {subscriptionStats.activePlansCount} Active Plans • 100% Subscribed
+                          ● {subscriptionStats.activePlansCount} Active Plans • {subscriptionStats.subscribedPercentage}% Subscribed
                         </span>
                       </div>
                     </div>

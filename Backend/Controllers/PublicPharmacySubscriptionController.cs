@@ -1,8 +1,11 @@
 using System.Data;
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using AuthDemo.Data;
 using AuthDemo.DTOs;
 using AuthDemo.Models;
+using AuthDemo.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -13,7 +16,11 @@ namespace AuthDemo.Controllers;
 [ApiController]
 [AllowAnonymous]
 [Route("api/public")]
-public sealed class PublicPharmacySubscriptionController(AppDbContext db) : ControllerBase
+public sealed class PublicPharmacySubscriptionController(
+    AppDbContext db,
+    PharmacySubscriptionCashfree gateway,
+    PharmacySubscriptionProvisioningService provisioning,
+    ILogger<PublicPharmacySubscriptionController> logger) : ControllerBase
 {
     [HttpGet("pharmacy-subscription-plans")]
     public async Task<IActionResult> Plans(CancellationToken ct)
@@ -114,5 +121,213 @@ public sealed class PublicPharmacySubscriptionController(AppDbContext db) : Cont
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return Ok(new { status = "PendingPharmacySetup", admin.Email, request.PharmacyName, request.Phone, request.City });
+    }
+
+    [EnableRateLimiting("PublicSubscriptionWrites")]
+    [HttpPost("pharmacy-subscriptions/checkout")]
+    public async Task<IActionResult> Checkout(PublicPharmacyCheckoutRequest input, CancellationToken ct)
+    {
+        if (!gateway.IsOrderGatewayConfigured)
+            return StatusCode(503, new { message = "Online subscription payments are not configured." });
+
+        var plan = await db.PharmacySubscriptionPlans.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == input.PlanId && x.IsPublished, ct);
+        if (plan is null)
+            return NotFound(new { message = "This plan is unavailable." });
+
+        var cycle = input.ResolveBillingCycle();
+        var annual = cycle == "annual";
+        var amountPaise = annual ? PharmacyPublicPlanPricing.AnnualQuote(plan)
+            : PharmacyPublicPlanPricing.MonthlyAmountPaise(plan);
+        if (amountPaise is null || amountPaise <= 0)
+            return BadRequest(new { message = "This billing cycle is unavailable for the selected plan." });
+
+        if (plan.BranchLimit is int limit && input.BranchCount > limit)
+            return BadRequest(new { message = "The requested branch count exceeds the selected plan limit." });
+
+        var normalizedEmail = input.Email.Trim().ToLowerInvariant();
+        if (await db.Users.AsNoTracking().AnyAsync(u => u.Email != null && u.Email.ToLower() == normalizedEmail, ct))
+            return Conflict(new { message = "An account with this email already exists. Please log in instead." });
+
+        var idempotencyKey = input.IdempotencyKey.Trim();
+        var existingRequest = await db.PharmacySubscriptionRequests
+            .SingleOrDefaultAsync(x => x.CashfreePaymentLinkId == idempotencyKey, ct);
+
+        if (existingRequest is not null)
+        {
+            if (existingRequest.Status == "Paid")
+                return Conflict(new { message = "This checkout session has already been paid and provisioned." });
+
+            if (existingRequest.Status == "AwaitingPayment" && !string.IsNullOrWhiteSpace(existingRequest.PaymentReference))
+            {
+                try
+                {
+                    var existingOrder = await gateway.FindOrderAsync(existingRequest.PaymentReference, ct);
+                    if (existingOrder is not null && !string.IsNullOrWhiteSpace(existingOrder.SessionId))
+                    {
+                        var retryToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+                        existingRequest.InvitationHash = Convert.ToHexString(SHA256.HashData(Convert.FromHexString(retryToken)));
+                        existingRequest.InvitationExpiresAt = DateTime.UtcNow.AddHours(24);
+                        await db.SaveChangesAsync(ct);
+
+                        return Ok(new
+                        {
+                            orderId = existingOrder.Id,
+                            paymentSessionId = existingOrder.SessionId,
+                            returnToken = retryToken,
+                            environment = gateway.CheckoutMode
+                        });
+                    }
+                }
+                catch (Exception ex) when (ex is HttpRequestException or JsonException || ex is TaskCanceledException && !ct.IsCancellationRequested)
+                {
+                    logger.LogWarning(ex, "Failed to retrieve existing Cashfree order {OrderId}", existingRequest.PaymentReference);
+                    return StatusCode(502, new { message = "Unable to resume Cashfree checkout. Please try again." });
+                }
+            }
+        }
+
+        var now = DateTime.UtcNow;
+        var orderId = $"{PharmacySubscriptionCashfree.ReferencePrefix}{Guid.NewGuid():N}"[..38];
+        var returnToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        var returnTokenHash = Convert.ToHexString(SHA256.HashData(Convert.FromHexString(returnToken)));
+
+        var returnUrl = AppendReturnParams(input.ReturnUrl.Trim(), orderId, returnToken);
+        var customerId = $"sub_{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedEmail))).ToLowerInvariant()[..20]}";
+        var amountInr = amountPaise.Value / 100m;
+
+        PmsCashfreeOrders.Order cashfreeOrder;
+        try
+        {
+            cashfreeOrder = await gateway.CreateCheckoutOrderAsync(
+                orderId,
+                amountInr,
+                customerId,
+                input.FullName.Trim(),
+                normalizedEmail,
+                input.Phone.Trim(),
+                returnUrl,
+                idempotencyKey,
+                ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException || ex is TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Cashfree order creation failed for {Email}", normalizedEmail);
+            return StatusCode(502, new { message = "Could not initiate Cashfree checkout. Please try again." });
+        }
+
+        if (string.IsNullOrWhiteSpace(cashfreeOrder.SessionId))
+            return StatusCode(502, new { message = "Cashfree did not return a payment session." });
+
+        var request = new PharmacySubscriptionRequest
+        {
+            PlanId = plan.Id,
+            PlanName = plan.Name,
+            BranchLimit = plan.BranchLimit,
+            QuotedAmountPaise = amountPaise.Value,
+            BillingIntervalMonths = annual ? 12 : 1,
+            FullName = input.FullName.Trim(),
+            PharmacyName = input.PharmacyName.Trim(),
+            Email = normalizedEmail,
+            Phone = input.Phone.Trim(),
+            City = input.City?.Trim(),
+            BranchCount = input.BranchCount,
+            Status = "AwaitingPayment",
+            PaymentReference = orderId,
+            CashfreePaymentLinkId = idempotencyKey,
+            InvitationHash = returnTokenHash,
+            InvitationExpiresAt = now.AddHours(24),
+            CreatedAt = now
+        };
+
+        db.PharmacySubscriptionRequests.Add(request);
+        await db.SaveChangesAsync(ct);
+
+        return Ok(new
+        {
+            orderId = cashfreeOrder.Id,
+            paymentSessionId = cashfreeOrder.SessionId,
+            returnToken,
+            environment = gateway.CheckoutMode
+        });
+    }
+
+    [EnableRateLimiting("PublicSubscriptionWrites")]
+    [HttpPost("pharmacy-subscriptions/checkout/verify")]
+    public async Task<IActionResult> VerifyCheckout(VerifyPharmacyCheckoutRequest input, CancellationToken ct)
+    {
+        if (!gateway.IsOrderGatewayConfigured)
+            return StatusCode(503, new { message = "Online subscription payments are not configured." });
+
+        var request = await db.PharmacySubscriptionRequests.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.PaymentReference == input.OrderId.Trim(), ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.InvitationHash))
+            return NotFound(new { message = "Checkout session not found." });
+
+        var now = DateTime.UtcNow;
+        if (request.InvitationExpiresAt <= now)
+            return BadRequest(new { message = "Checkout verification token has expired." });
+
+        var providedHash = SHA256.HashData(Convert.FromHexString(input.ReturnToken));
+        var storedHash = Convert.FromHexString(request.InvitationHash);
+        if (!CryptographicOperations.FixedTimeEquals(providedHash, storedHash))
+            return Unauthorized(new { message = "Invalid checkout return token." });
+
+        if (request.Status == "Paid" && request.PharmacyId.HasValue && request.AdminId.HasValue)
+        {
+            var provisioned = await provisioning.ProvisionFromPaidOrderAsync(request.Id, ct);
+            return Ok(new
+            {
+                paymentStatus = "PAID",
+                provisioned = true,
+                alreadyProvisioned = provisioned.AlreadyProvisioned,
+                pharmacyId = provisioned.PharmacyId,
+                branchId = provisioned.BranchId,
+                email = provisioned.Email,
+                loginUrl = provisioned.LoginUrl
+            });
+        }
+
+        PmsCashfreeOrders.Order? cashfreeOrder;
+        try
+        {
+            cashfreeOrder = await gateway.FindOrderAsync(request.PaymentReference!, ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException || ex is TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Cashfree verification failed for order {OrderId}", request.PaymentReference);
+            return StatusCode(502, new { message = "Could not verify payment with Cashfree. Please retry." });
+        }
+
+        if (cashfreeOrder is null || !cashfreeOrder.Matches(request.PaymentReference!, request.QuotedAmountPaise / 100m))
+            return Conflict(new { message = "Cashfree order details do not match this subscription." });
+
+        if (!string.Equals(cashfreeOrder.Status, "PAID", StringComparison.OrdinalIgnoreCase))
+        {
+            return Ok(new
+            {
+                paymentStatus = cashfreeOrder.Status,
+                provisioned = false
+            });
+        }
+
+        var result = await provisioning.ProvisionFromPaidOrderAsync(request.Id, ct);
+        return Ok(new
+        {
+            paymentStatus = "PAID",
+            provisioned = true,
+            alreadyProvisioned = result.AlreadyProvisioned,
+            pharmacyId = result.PharmacyId,
+            branchId = result.BranchId,
+            email = result.Email,
+            temporaryPassword = result.TemporaryPassword,
+            loginUrl = result.LoginUrl
+        });
+    }
+
+    private static string AppendReturnParams(string returnUrl, string orderId, string returnToken)
+    {
+        var separator = returnUrl.Contains('?') ? "&" : "?";
+        return $"{returnUrl}{separator}orderId={Uri.EscapeDataString(orderId)}&returnToken={Uri.EscapeDataString(returnToken)}";
     }
 }
