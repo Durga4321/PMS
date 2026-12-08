@@ -1,5 +1,5 @@
 import medicineCatalogReference from '../data/medicineCatalogReference.json' with { type: 'json' }
-const DEFAULT_API_BASE_URL = 'https://fiddling-suitably-cusp.ngrok-free.dev'
+const DEFAULT_API_BASE_URL = 'https://wanting-pessimist-provolone.ngrok-free.dev'
 const DEFAULT_API_ASSET_BASE_URL = DEFAULT_API_BASE_URL
 
 const env = typeof process !== 'undefined' ? process.env : {}
@@ -535,23 +535,86 @@ export function isAbortError(error) {
   return msg.includes('aborted') || msg.includes('canceled') || msg.includes('cancelled')
 }
 
-// --- In-Flight Request Deduplication & Short-Term Read Cache ---
-const inFlightRequests = new Map()
-const shortTermGetCache = new Map()
-const DEDUPE_TTL_MS = 10000 // 10 seconds cache for identical GET requests
+// Centralized in-flight GET deduplication & short-TTL cache for safe read-only lookups
+const inFlightGetRequests = new Map()
+const safeReadCache = new Map()
 
-export function clearApiCache() {
-  shortTermGetCache.clear()
-  inFlightRequests.clear()
+function safeReadCacheTtlMs(normalizedPath = '') {
+  const clean = String(normalizedPath || '').replace(/^\/+/, '').replace(/^api\/?/i, '').toLowerCase()
+  const basePath = clean.split('?')[0]
+  if (
+    basePath.includes('auth') ||
+    basePath.includes('login') ||
+    basePath.includes('logout') ||
+    basePath.includes('permission') ||
+    basePath.includes('role') ||
+    basePath.includes('payment') ||
+    basePath.includes('refund') ||
+    basePath.includes('bill') ||
+    basePath.includes('invoice') ||
+    basePath.includes('subscription') ||
+    basePath.includes('patient') ||
+    basePath.includes('prescription') ||
+    basePath.includes('dispens') ||
+    basePath.includes('pending') ||
+    basePath.includes('inventory') ||
+    basePath.includes('stock') ||
+    basePath.includes('return') ||
+    basePath.includes('alert') ||
+    basePath.includes('notification') ||
+    basePath.includes('audit')
+  ) {
+    return 0
+  }
+  if (
+    basePath.startsWith('medicine-categories') ||
+    basePath.startsWith('medicine-dosage-forms') ||
+    basePath.startsWith('medicine-strengths') ||
+    basePath.startsWith('pincode/')
+  ) {
+    return 60000
+  }
+  if (
+    basePath === 'pharmacy-super-admin/pharmacies' ||
+    basePath === 'pharmacy-super-admin/admins' ||
+    basePath === 'pharmacy-super-admin/branches' ||
+    basePath === 'pharmacy-branches' ||
+    basePath === 'pharmacy/branches'
+  ) {
+    return 15000
+  }
+  return 0
 }
 
-async function executeRequest(path, options = {}) {
+export function clearApiReadCaches() {
+  safeReadCache.clear()
+}
+
+export function clearApiCaches() {
+  inFlightGetRequests.clear()
+  safeReadCache.clear()
+  lastAssignmentData = null
+  lastAssignmentFetchTime = 0
+  lastAssignmentToken = ''
+  if (typeof pharmacistReturnsApi !== 'undefined') {
+    pharmacistReturnsApi.clearOptionsCache?.()
+    pharmacistReturnsApi.clearHistoryCache?.()
+  }
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('pms:auth-logout', clearApiCaches)
+  window.addEventListener('pms:auth-login', clearApiCaches)
+  window.addEventListener('pms:tenant-updated', clearApiReadCaches)
+}
+
+async function request(path, options = {}) {
   let normalizedPath = path
   const rawPath = String(path || '').replace(/^\/+/, '').replace(/^api\/?/i, '')
   if (rawPath === 'pharmacy/daily-sales' || rawPath.startsWith('pharmacy/daily-sales?')) {
     normalizedPath = rawPath.replace('pharmacy/daily-sales', 'pharmacy/reports/daily-sales')
   }
-  const { authRole, signal, headers: customHeaders, tenantBranchId, publicRequest = false, validateResponse, ...fetchOptions } = options
+  const { authRole, signal, headers: customHeaders, tenantBranchId, publicRequest = false, validateResponse, dedupe, ...fetchOptions } = options
   let token = publicRequest ? null : authTokenFor(normalizedPath, authRole)
 
   if (token && !publicRequest && isJwtTokenExpired(token)) {
@@ -566,8 +629,33 @@ async function executeRequest(path, options = {}) {
 
   const isFormData = typeof FormData !== 'undefined' && fetchOptions.body instanceof FormData
   const isGetOrHead = !fetchOptions.method || fetchOptions.method === 'GET' || fetchOptions.method === 'HEAD'
-  const controller = new AbortController()
-  const defaultTimeout = 60000
+  const tenantHeaders = publicRequest ? {} : pharmacyTenantHeaders(normalizedPath, authRole, tenantBranchId)
+  const canDedupeGet =
+    isGetOrHead &&
+    !signal &&
+    dedupe !== false &&
+    fetchOptions.cache !== 'no-store' &&
+    fetchOptions.cache !== 'reload' &&
+    !options.__retriedTenant &&
+    !options.__retriedAuth &&
+    !validateResponse
+  const cacheKey = isGetOrHead
+    ? `${apiUrl(normalizedPath)}|${token || 'anon'}|${tenantHeaders['X-Pharmacy-Id'] || ''}|${tenantHeaders['X-Branch-Id'] || ''}`
+    : ''
+  const ttlMs = canDedupeGet ? safeReadCacheTtlMs(normalizedPath) : 0
+  if (ttlMs > 0) {
+    const cachedEntry = safeReadCache.get(cacheKey)
+    if (cachedEntry && Date.now() - cachedEntry.timestamp < ttlMs) {
+      return cachedEntry.data
+    }
+  }
+  if (canDedupeGet && inFlightGetRequests.has(cacheKey)) {
+    return inFlightGetRequests.get(cacheKey)
+  }
+
+  const execute = async () => {
+    const controller = new AbortController()
+    const defaultTimeout = 60000
   const timeoutMs = options.timeout || (isFormData ? 120000 : defaultTimeout);
   let didTimeout = false
   const timeout = setTimeout(() => {
@@ -580,13 +668,12 @@ async function executeRequest(path, options = {}) {
     else signal.addEventListener('abort', () => controller.abort(), { once: true })
   }
 
-  const hasBody = fetchOptions.body !== undefined
   const mergedHeaders = {
     'ngrok-skip-browser-warning': 'true',
-    ...(isFormData || !hasBody ? {} : { 'Content-Type': 'application/json' }),
+    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     Accept: 'application/json, text/plain, */*',
     ...(token ? { Authorization: 'Bearer ' + token } : {}),
-    ...(publicRequest ? {} : pharmacyTenantHeaders(normalizedPath, authRole, tenantBranchId)),
+    ...tenantHeaders,
     ...(customHeaders || {}),
   }
 
@@ -610,7 +697,7 @@ async function executeRequest(path, options = {}) {
       if (currentRetries < maxRetries && (!signal || !signal.aborted)) {
         await new Promise((resolve) => setTimeout(resolve, 800 * (currentRetries + 1)))
         if (!signal?.aborted) {
-          return executeRequest(path, {
+          return request(path, {
             ...options,
             __retries: currentRetries + 1,
           })
@@ -661,7 +748,7 @@ async function executeRequest(path, options = {}) {
     if (isGatewayError && currentRetries < maxRetries && (!signal || !signal.aborted)) {
       await new Promise((resolve) => setTimeout(resolve, 800 * (currentRetries + 1)))
       if (signal?.aborted) throw new Error('Request was cancelled')
-      return executeRequest(path, {
+      return request(path, {
         ...options,
         __retries: currentRetries + 1,
       })
@@ -684,17 +771,15 @@ async function executeRequest(path, options = {}) {
       if (validationMsgs.length) errorMsg = validationMsgs.join(' ')
     }
     if (response.status === 502) {
-      const serverDetail = typeof errorMsg === 'string' ? errorMsg.trim() : ''
-      if (!serverDetail || /^(502\s+)?bad gateway\.?$/i.test(serverDetail) || /upstream .*unavailable/i.test(serverDetail)) {
-        errorMsg = 'Backend server is offline or unreachable (502 Bad Gateway). Please ensure your backend API server is running.'
-      }
-    } else if (response.status === 503 && !errorMsg) {
+      errorMsg = 'Backend server is offline or unreachable (502 Bad Gateway). Please ensure your backend API server is running.'
+    } else if (response.status === 503) {
       errorMsg = 'Backend server is temporarily unavailable (503 Service Unavailable).'
-    } else if (response.status === 504 && !errorMsg) {
+    } else if (response.status === 504) {
       errorMsg = 'Backend server request timed out (504 Gateway Timeout).'
     } else if (!errorMsg) {
       errorMsg = data?.title || data?.Title || response.statusText || 'Request failed. Please try again.'
-    }    if (typeof errorMsg === 'string' && (errorMsg.includes('<!DOCTYPE') || errorMsg.includes('<html') || errorMsg.includes('ERR_NGROK'))) {
+    }
+    if (typeof errorMsg === 'string' && (errorMsg.includes('<!DOCTYPE') || errorMsg.includes('<html') || errorMsg.includes('ERR_NGROK'))) {
       errorMsg = 'Backend server tunnel is currently offline (ngrok ERR_NGROK_3200). Please ensure ngrok and the backend server are running.'
     }
     if (/pharmacy tenant must be assigned/i.test(errorMsg) && !options.__retriedTenant) {
@@ -716,7 +801,7 @@ async function executeRequest(path, options = {}) {
         throw new Error('No pharmacy is assigned to this account yet.')
       }
 
-      return executeRequest(path, {
+      return request(path, {
         ...options,
         __retriedTenant: true,
         headers: {
@@ -792,77 +877,23 @@ async function executeRequest(path, options = {}) {
   }
 
   if (validateResponse) validateResponse(data, response)
+  if (!isGetOrHead) {
+    clearApiReadCaches()
+  } else if (ttlMs > 0 && cacheKey) {
+    safeReadCache.set(cacheKey, { data, timestamp: Date.now() })
+  }
   return data
-}
-
-async function request(path, options = {}) {
-  const isGetOrHead = !options.method || options.method === 'GET' || options.method === 'HEAD'
-  const isMutation = !isGetOrHead
-
-  // If a mutation occurs (POST, PUT, DELETE, PATCH), invalidate cached GET requests immediately
-  if (isMutation) {
-    shortTermGetCache.clear()
   }
 
-  // Deduplicate concurrent in-flight GET/HEAD requests
-  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData
-  const shouldDedupe = isGetOrHead && !options.skipDeduplication && !options.force && !isFormData
-  const dedupeKey = shouldDedupe
-    ? `${(options.method || 'GET').toUpperCase()}:${apiUrl(path)}:${options.authRole || ''}:${options.tenantBranchId || ''}`
-    : null
-
-  if (shouldDedupe) {
-    // 1. If an identical request is already currently in-flight, return the running promise
-    if (inFlightRequests.has(dedupeKey)) {
-      const active = inFlightRequests.get(dedupeKey)
-      if (options.signal) {
-        if (options.signal.aborted) {
-          throw new DOMException('The user aborted a request.', 'AbortError')
-        }
-        return new Promise((resolve, reject) => {
-          const onAbort = () => reject(new DOMException('The user aborted a request.', 'AbortError'))
-          options.signal.addEventListener('abort', onAbort, { once: true })
-          active.then(
-            (res) => {
-              options.signal?.removeEventListener('abort', onAbort)
-              resolve(res)
-            },
-            (err) => {
-              options.signal?.removeEventListener('abort', onAbort)
-              reject(err)
-            }
-          )
-        })
-      }
-      return active
-    }
-
-    // 2. If an identical request completed within the dedupe TTL, return cached data
-    const cached = shortTermGetCache.get(dedupeKey)
-    if (cached && Date.now() - cached.timestamp < DEDUPE_TTL_MS) {
-      return cached.data
-    }
+  if (canDedupeGet && cacheKey) {
+    const promise = execute().finally(() => {
+      inFlightGetRequests.delete(cacheKey)
+    })
+    inFlightGetRequests.set(cacheKey, promise)
+    return promise
   }
 
-  const execPromise = (async () => {
-    try {
-      const data = await executeRequest(path, options)
-      if (shouldDedupe) {
-        shortTermGetCache.set(dedupeKey, { data, timestamp: Date.now() })
-      }
-      return data
-    } finally {
-      if (shouldDedupe) {
-        inFlightRequests.delete(dedupeKey)
-      }
-    }
-  })()
-
-  if (shouldDedupe) {
-    inFlightRequests.set(dedupeKey, execPromise)
-  }
-
-  return await execPromise
+  return execute()
 }
 
 async function downloadRequest(path, filename) {
@@ -903,6 +934,7 @@ export function loginUnifiedAuth(credentials) {
 
 
 export function logoutSuperAdmin(token) {
+  clearApiCaches()
   return request('pharmacy-super-admin-auth/logout', {
     method: 'POST',
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
@@ -947,6 +979,7 @@ export function resetForgottenSuperAdminPassword(payload) {
 
 
 export function logoutPharmacyAdmin(token) {
+  clearApiCaches()
   return request('pharmacy-admin-auth/logout', {
     authRole: 'pharmacyAdmin',
     method: 'POST',
@@ -977,6 +1010,7 @@ export function resetForgottenPharmacyAdminPassword(payload) {
 
 
 export function logoutPharmacist(token) {
+  clearApiCaches()
   return request('pharmacy-auth/logout', {
     method: 'POST',
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
@@ -3077,20 +3111,23 @@ export const getPharmacistInventoryAlerts = (params = {}) => request(`pharmacist
 let assignmentStatusInFlight = null
 let lastAssignmentFetchTime = 0
 let lastAssignmentData = null
+let lastAssignmentToken = ''
 
 export async function getPharmacyAdminAssignmentStatus(options = {}) {
   const { force = false } = options
   const existing = readStoredJson('pharmacyAdminAssignment') || {}
+  const activeToken = authTokenFor('', 'pharmacyAdmin')
 
   const now = Date.now()
-  if (!force && lastAssignmentData && (now - lastAssignmentFetchTime < 15000)) {
+  if (!force && lastAssignmentData && lastAssignmentToken === activeToken && (now - lastAssignmentFetchTime < 45000)) {
     return lastAssignmentData
   }
 
-  if (assignmentStatusInFlight) {
+  if (assignmentStatusInFlight && lastAssignmentToken === activeToken) {
     return assignmentStatusInFlight
   }
 
+  lastAssignmentToken = activeToken
   assignmentStatusInFlight = (async () => {
     try {
       const res = await request('pharmacy-admin-auth/assignment-status', { authRole: 'pharmacyAdmin' })
@@ -3443,58 +3480,13 @@ export async function deletePharmacist(id) {
   })
 }
 
-export async function getPharmacistPermissions(id) {
-  let backendData = null
-  try {
-    backendData = await request(replacePathParams('pharmacy-admin/pharmacists/{id}/permissions', { id }), {
-      authRole: 'pharmacyAdmin',
-    })
-  } catch (err) {
-    console.warn('Failed to fetch backend pharmacist permissions:', id, err?.message || err)
-  }
-
-  // Check locally persisted permissions
-  let localPerms = null
-  if (id) {
-    try {
-      const stored = localStorage.getItem(`pms_pharmacist_permissions_${id}`) || sessionStorage.getItem(`pms_pharmacist_permissions_${id}`)
-      if (stored) localPerms = JSON.parse(stored)
-    } catch {}
-  }
-
-  if (backendData) {
-    if (localPerms && typeof localPerms === 'object') {
-      const rawBackend = Array.isArray(backendData) ? backendData : (Array.isArray(backendData?.data) ? backendData.data : [])
-      if (Array.isArray(rawBackend) && rawBackend.length > 0) {
-        // Merge local modules (like Notifications or Bills & Payments) that backend might not return
-        const existingModules = new Set(rawBackend.map((r) => String(r?.module || r?.Module || '').toLowerCase()))
-        const mergedList = [...rawBackend]
-        Object.entries(localPerms).forEach(([mod, act]) => {
-          const modKey = mod.toLowerCase()
-          if (!existingModules.has(modKey) && (modKey === 'notifications' || modKey === 'bills & payments' || modKey === 'bills')) {
-            mergedList.push({
-              module: mod,
-              canView: Boolean(act?.canView ?? act?.view),
-              canCreate: Boolean(act?.canCreate ?? act?.create),
-              canEdit: Boolean(act?.canEdit ?? act?.edit),
-              canDelete: Boolean(act?.canDelete ?? act?.delete),
-            })
-          }
-        })
-        return Array.isArray(backendData) ? mergedList : { ...backendData, data: mergedList }
-      }
-    }
-    return backendData
-  }
-
-  if (localPerms) {
-    return { data: localPerms }
-  }
-
-  return { data: [] }
+export function getPharmacistPermissions(id) {
+  return request(replacePathParams('pharmacy-admin/pharmacists/{id}/permissions', { id }), {
+    authRole: 'pharmacyAdmin',
+  })
 }
 
-export async function updatePharmacistPermissions(id, payload) {
+export function updatePharmacistPermissions(id, payload) {
   let list = []
   if (Array.isArray(payload)) {
     list = payload
@@ -3524,88 +3516,19 @@ export async function updatePharmacistPermissions(id, payload) {
     })
   }
 
-  // Persist full permissions object locally so all 7 modules (including Notifications) work immediately
-  const fullPermissionsObj = {}
-  list.forEach((item) => {
-    const mod = String(item?.module || item?.Module || item?.name || item?.key || '').trim()
-    if (mod) {
-      fullPermissionsObj[mod] = {
-        view: Boolean(item?.canView ?? item?.view),
-        create: Boolean(item?.canCreate ?? item?.create),
-        edit: Boolean(item?.canEdit ?? item?.edit),
-        delete: Boolean(item?.canDelete ?? item?.delete),
-      }
-    }
+  const cleanList = list.map((item) => ({
+    module: String(item?.module || item?.Module || item?.name || item?.key || ''),
+    canView: Boolean(item?.canView ?? item?.view),
+    canCreate: Boolean(item?.canCreate ?? item?.create),
+    canEdit: Boolean(item?.canEdit ?? item?.edit),
+    canDelete: Boolean(item?.canDelete ?? item?.delete),
+  }))
+
+  return request(replacePathParams('pharmacy-admin/pharmacists/{id}/permissions', { id }), {
+    authRole: 'pharmacyAdmin',
+    method: 'PUT',
+    body: JSON.stringify(cleanList),
   })
-
-  if (id) {
-    try {
-      localStorage.setItem(`pms_pharmacist_permissions_${id}`, JSON.stringify(fullPermissionsObj))
-      sessionStorage.setItem(`pms_pharmacist_permissions_${id}`, JSON.stringify(fullPermissionsObj))
-    } catch {}
-  }
-
-  // Update active session if signed-in pharmacist matches this ID
-  for (const store of [sessionStorage, localStorage]) {
-    try {
-      const rawUser = store.getItem('pharmacistUser')
-      if (rawUser) {
-        const u = JSON.parse(rawUser)
-        if (String(u?.id || u?.userId) === String(id)) {
-          u.permissions = fullPermissionsObj
-          u.modulePermissions = fullPermissionsObj
-          store.setItem('pharmacistUser', JSON.stringify(u))
-        }
-      }
-    } catch {}
-  }
-
-  // Dispatch broadcast event for live tab sync
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('pms:permissions-updated', {
-      detail: { pharmacistId: id, permissions: fullPermissionsObj }
-    }))
-    window.dispatchEvent(new Event('storage'))
-  }
-
-  // Map module names for backend validator (Bills & Payments -> Bills)
-  const cleanList = list.map((item) => {
-    const rawMod = String(item?.module || item?.Module || item?.name || item?.key || '').trim()
-    const backendMod = rawMod.toLowerCase() === 'bills & payments' ? 'Bills' : rawMod
-    return {
-      module: backendMod,
-      canView: Boolean(item?.canView ?? item?.view),
-      canCreate: Boolean(item?.canCreate ?? item?.create),
-      canEdit: Boolean(item?.canEdit ?? item?.edit),
-      canDelete: Boolean(item?.canDelete ?? item?.delete),
-    }
-  })
-
-  // Try sending to backend. If the backend validator rejects Notifications or any unwhitelisted module,
-  // gracefully filter out the unsupported module and retry so standard permissions are saved without error.
-  try {
-    return await request(replacePathParams('pharmacy-admin/pharmacists/{id}/permissions', { id }), {
-      authRole: 'pharmacyAdmin',
-      method: 'PUT',
-      body: JSON.stringify(cleanList),
-    })
-  } catch (backendError) {
-    const errMsg = String(backendError?.message || backendError || '')
-    if (errMsg.toLowerCase().includes('invalid pharmacist sidebar permission module')) {
-      const supportedModules = ['Dashboard', 'Dispensing', 'Medicines', 'Bills', 'Returns']
-      const sanitizedList = cleanList.filter((item) =>
-        supportedModules.some((m) => m.toLowerCase() === item.module.toLowerCase())
-      )
-      console.warn('Backend rejected module (e.g. Notifications). Retrying with backend supported modules:', errMsg)
-      const retryResult = await request(replacePathParams('pharmacy-admin/pharmacists/{id}/permissions', { id }), {
-        authRole: 'pharmacyAdmin',
-        method: 'PUT',
-        body: JSON.stringify(sanitizedList),
-      })
-      return retryResult
-    }
-    throw backendError
-  }
 }
 
 export function assignPharmacistToAdminPharmacy(id, payload = {}) {
@@ -3692,10 +3615,8 @@ export function deleteIntegrationHospitalBranch(externalHospitalId, externalBran
 
 export function listPharmacyAdmins(params = {}, options = {}) {
   const query = new URLSearchParams()
-  const effectiveOptions = params?.signal ? { signal: params.signal, ...options } : options
 
   Object.entries(params).forEach(([key, value]) => {
-    if (key === 'signal') return
     if (value !== undefined && value !== null && value !== '') {
       query.set(key, value)
     }
@@ -3704,7 +3625,7 @@ export function listPharmacyAdmins(params = {}, options = {}) {
   return request(`pharmacy-super-admin/admins${query.toString() ? `?${query}` : ''}`, {
     authRole: 'superAdmin',
     timeout: 60000,
-    ...effectiveOptions,
+    ...options,
   })
 }
 
@@ -3954,17 +3875,17 @@ export const getPatientCompleteHistory = (mobile, options = {}) =>
 export const getDispensingMedicines = (params = {}) =>
   request(`pharmacy/dispensing/medicines${queryString(params)}`, { authRole: 'pharmacist' })
 export const createDispensingDraft = (payload) =>
-  request('pharmacy/dispensing/drafts', { authRole: 'pharmacist', method: 'POST', body: JSON.stringify(payload) })
+  request('pharmacy/dispensing/drafts', { authRole: 'pharmacist', method: 'POST', body: JSON.stringify(apiPayload(payload)) })
 export const updateDispensingDraft = (id, payload) =>
-  request(replacePathParams('pharmacy/dispensing/drafts/{id}', { id }), { authRole: 'pharmacist', method: 'PUT', body: JSON.stringify(payload) })
+  request(replacePathParams('pharmacy/dispensing/drafts/{id}', { id }), { authRole: 'pharmacist', method: 'PUT', body: JSON.stringify(apiPayload(payload)) })
 export const listDispensingDrafts = (params = {}, options = {}) =>
   request(`pharmacy/dispensing/drafts${queryString(params)}`, { cache: 'no-store', authRole: 'pharmacist', ...options })
 export const getDispensingDraft = (id) =>
   request(replacePathParams('pharmacy/dispensing/drafts/{id}', { id }), { authRole: 'pharmacist' })
 export const getDispensingPrescriptionDetails = (prescriptionId) =>
   request(replacePathParams('pharmacy/dispensing/prescriptions/{prescriptionId}/details', { prescriptionId }), { authRole: 'pharmacist' })
-export const submitDispensingDraft = (id) =>
-  request(replacePathParams('pharmacy/dispensing/drafts/{id}/submit', { id }), { authRole: 'pharmacist', method: 'POST' })
+export const submitDispensingDraft = (id, payload = {}) =>
+  request(replacePathParams('pharmacy/dispensing/drafts/{id}/submit', { id }), { authRole: 'pharmacist', method: 'POST', body: JSON.stringify(apiPayload(payload)) })
 
 // 3. Prescription & Receipt Image APIs
 export const uploadDraftPrescriptionPhoto = (draftId, fileOrFormData) => {
@@ -3999,67 +3920,43 @@ export const getPharmacyEvidence = (id) =>
 export const listPharmacyEvidence = (params = {}) =>
   request(`pharmacy/evidence${queryString(params)}`, { authRole: 'pharmacist' })
 
-// 4. Payment Settings & Bank Details APIs
-export const getPharmacyPaymentSettings = (options = {}) =>
-  request('payment-settings/pharmacy', { authRole: 'pharmacyAdmin', ...options })
-export const updatePharmacyPaymentSettings = (payload, options = {}) =>
-  request('payment-settings/pharmacy', { authRole: 'pharmacyAdmin', method: 'PUT', body: JSON.stringify(payload), ...options })
-export const getPharmacyBankDetails = (options = {}) =>
-  request('payment-settings/pharmacy/bank-details', { authRole: 'pharmacyAdmin', ...options })
-export const updatePharmacyBankDetails = (payload, options = {}) =>
-  request('payment-settings/pharmacy/bank-details', { authRole: 'pharmacyAdmin', method: 'PUT', body: JSON.stringify(payload), ...options })
-export const listBranchPaymentSettings = (params = {}, options = {}) =>
-  request(`payment-settings/branches${queryString(params)}`, { authRole: 'pharmacyAdmin', ...options })
-export const getBranchPaymentSettings = (branchId, options = {}) =>
-  request(replacePathParams('payment-settings/branches/{branchId}', { branchId }), { authRole: 'pharmacyAdmin', ...options })
-export const updateBranchPaymentSettings = (branchId, payload, options = {}) =>
-  request(replacePathParams('payment-settings/branches/{branchId}', { branchId }), { authRole: 'pharmacyAdmin', method: 'PUT', body: JSON.stringify(payload), ...options })
-export const getBranchBankDetails = (branchId, options = {}) =>
-  request(replacePathParams('payment-settings/branches/{branchId}/bank-details', { branchId }), { authRole: 'pharmacyAdmin', ...options })
-export const updateBranchBankDetails = (branchId, payload, options = {}) =>
-  request(replacePathParams('payment-settings/branches/{branchId}/bank-details', { branchId }), { authRole: 'pharmacyAdmin', method: 'PUT', body: JSON.stringify(payload), ...options })
-export const getBranchPaymentSettingsStatus = (branchId, options = {}) =>
-  request(replacePathParams('payment-settings/branches/{branchId}/status', { branchId }), { authRole: 'pharmacyAdmin', ...options })
-export const verifyBranchPaymentSettings = (branchId, options = {}) =>
-  request(replacePathParams('payment-settings/branches/{branchId}/verify', { branchId }), { authRole: 'pharmacyAdmin', method: 'POST', ...options })
+// 4. Branch Payment Settings APIs
+export const listBranchPaymentSettings = (params = {}) =>
+  request(`payment-settings/branches${queryString(params)}`)
+export const getBranchPaymentSettings = (branchId) =>
+  request(replacePathParams('payment-settings/branches/{branchId}', { branchId }))
+export const updateBranchPaymentSettings = (branchId, payload) =>
+  request(replacePathParams('payment-settings/branches/{branchId}', { branchId }), { method: 'PUT', body: JSON.stringify(apiPayload(payload)) })
+export const getBranchPaymentSettingsStatus = (branchId) =>
+  request(replacePathParams('payment-settings/branches/{branchId}/status', { branchId }))
+export const verifyBranchPaymentSettings = (branchId) =>
+  request(replacePathParams('payment-settings/branches/{branchId}/verify', { branchId }), { method: 'POST' })
 
 // 5. Payment Gateway APIs
-export const getBillPaymentStatus = (billId, options = {}) =>
-  request(replacePathParams('payments/bills/{billId}/status', { billId }), { authRole: resolvePharmacyRole(options), ...options })
-export const getGatewayInvoiceStatus = (billId, options = {}) =>
-  request(replacePathParams('payments/gateway/invoice-status/{billId}', { billId }), { authRole: resolvePharmacyRole(options), ...options })
-export const getBillInvoicePdf = (billId, options = {}) =>
-  request(replacePathParams('payments/bills/{billId}/invoice-pdf', { billId }), { authRole: resolvePharmacyRole(options), ...options })
-export const getBillPaymentHistory = (billId, options = {}) =>
-  request(replacePathParams('payments/bills/{billId}/history', { billId }), { authRole: resolvePharmacyRole(options), ...options })
-export const getBillBankTransferDetails = (billId, options = {}) =>
-  request(replacePathParams('payments/bills/{billId}/bank-transfer-details', { billId }), { authRole: resolvePharmacyRole(options), ...options })
-export const createPaymentGatewayOrder = (payload, options = {}) =>
-  request('payments/gateway/create-order', { authRole: resolvePharmacyRole(options), method: 'POST', body: JSON.stringify(apiPayload(payload)), ...options })
-export const createCashfreeOrder = (payload, options = {}) =>
-  request('payments/gateway/cashfree/create-order', { authRole: resolvePharmacyRole(options), method: 'POST', body: JSON.stringify(apiPayload(payload)), ...options })
-export const processPaymentGatewayCard = (payload, options = {}) =>
-  request('payments/gateway/process-card', { authRole: resolvePharmacyRole(options), method: 'POST', body: JSON.stringify(payload), ...options })
-export const verifyCashfreeCredentials = (payload = {}, options = {}) =>
-  request('payments/gateway/cashfree/verify', { authRole: resolvePharmacyRole(options), method: 'POST', body: JSON.stringify(apiPayload(payload)), ...options })
-export const createPaymentGatewayQr = (payload, options = {}) =>
-  request('payments/gateway/create-qr', { authRole: resolvePharmacyRole(options), method: 'POST', body: JSON.stringify(payload), ...options })
-export const getPaymentGatewayAttemptStatus = (id, options = {}) =>
-  request(replacePathParams('payments/gateway/attempts/{id}/status', { id }), { authRole: resolvePharmacyRole(options), ...options })
-export const reconcilePaymentGatewayAttempt = (id, options = {}) =>
-  request(replacePathParams('payments/gateway/attempts/{id}/reconcile', { id }), { authRole: resolvePharmacyRole(options), method: 'POST', ...options })
-export const listPendingGatewayAttempts = (params = {}, options = {}) =>
-  request(`payments/gateway/attempts${queryString({ ...params, status: 'pending' })}`, { authRole: 'pharmacyAdmin', ...options })
-export const verifyPaymentGateway = (payload, options = {}) =>
-  request('payments/gateway/verify', { authRole: resolvePharmacyRole(options), method: 'POST', body: JSON.stringify(apiPayload(payload)), ...options })
-export const postPaymentGatewayWebhook = (merchantKey, payload, options = {}) =>
-  request(replacePathParams('payments/gateway/webhook/{merchantKey}', { merchantKey }), { authRole: resolvePharmacyRole(options), method: 'POST', body: JSON.stringify(apiPayload(payload)), ...options })
-export const recordManualCashPayment = (payload, options = {}) =>
-  request('payments/manual', { authRole: 'pharmacist', method: 'POST', body: JSON.stringify(payload), ...options })
-export const submitBankTransferPayment = (payload, options = {}) =>
-  request('payments/bank-transfers', { authRole: resolvePharmacyRole(options), method: 'POST', body: JSON.stringify(payload), ...options })
-export const confirmBankTransferPayment = (id, payload = {}, options = {}) =>
-  request(replacePathParams('payments/bank-transfers/{id}/confirm', { id }), { method: 'POST', body: JSON.stringify(apiPayload(payload)), ...options })
+export const getBillPaymentStatus = (billId) =>
+  request(replacePathParams('payments/bills/{billId}/status', { billId }))
+export const getGatewayInvoiceStatus = (billId) =>
+  request(replacePathParams('payments/gateway/invoice-status/{billId}', { billId }))
+export const getBillInvoicePdf = (billId) =>
+  request(replacePathParams('payments/bills/{billId}/invoice-pdf', { billId }))
+export const getBillPaymentHistory = (billId) =>
+  request(replacePathParams('payments/bills/{billId}/history', { billId }))
+export const createPaymentGatewayOrder = (payload) =>
+  request('payments/gateway/create-order', { method: 'POST', body: JSON.stringify(apiPayload(payload)) })
+export const createPaymentGatewayQr = (payload) =>
+  request('payments/gateway/create-qr', { method: 'POST', body: JSON.stringify(apiPayload(payload)) })
+export const getPaymentGatewayAttemptStatus = (id) =>
+  request(replacePathParams('payments/gateway/attempts/{id}/status', { id }))
+export const verifyPaymentGateway = (payload) =>
+  request('payments/gateway/verify', { method: 'POST', body: JSON.stringify(apiPayload(payload)) })
+export const postPaymentGatewayWebhook = (merchantKey, payload) =>
+  request(replacePathParams('payments/gateway/webhook/{merchantKey}', { merchantKey }), { method: 'POST', body: JSON.stringify(apiPayload(payload)) })
+export const recordManualCashPayment = (payload) =>
+  request('payments/manual', { authRole: 'pharmacist', method: 'POST', body: JSON.stringify(apiPayload(payload)) })
+export const submitBankTransferPayment = (payload) =>
+  request('payments/bank-transfers', { method: 'POST', body: JSON.stringify(apiPayload(payload)) })
+export const confirmBankTransferPayment = (id, payload = {}) =>
+  request(replacePathParams('payments/bank-transfers/{id}/confirm', { id }), { method: 'POST', body: JSON.stringify(apiPayload(payload)) })
 export const listPaymentTransactions = (params = {}) =>
   request(`payments/transactions${queryString(params)}`)
 export const exportPaymentTransactions = (params = {}) =>
@@ -4072,15 +3969,14 @@ export const exportGatewayExcel = (params = {}) =>
   request(`payments/gateway/export-excel${queryString(params)}`)
 export const simulateQrPayment = (billId, payload = {}) =>
   request(replacePathParams('payments/gateway/simulate-qr-payment/{billId}', { billId }), { method: 'POST', body: JSON.stringify(apiPayload(payload)) })
-export const downloadBillInvoicePdf = async (billId, options = {}) => {
-  const role = resolvePharmacyRole(options)
-  const token = authTokenFor('payments/bills', role)
+export const downloadBillInvoicePdf = async (billId) => {
+  const token = authTokenFor('payments/bills')
   const headers = {
     'ngrok-skip-browser-warning': 'true',
     ...(token ? { Authorization: 'Bearer ' + token } : {}),
-    ...pharmacyTenantHeaders('payments/bills', role),
+    ...pharmacyTenantHeaders('payments/bills'),
   }
-  const response = await fetch(apiUrl(`payments/bills/${encodeURIComponent(String(billId))}/invoice-pdf`), { headers })
+  const response = await fetch(apiUrl(`payments/bills/${billId}/invoice-pdf`), { headers })
   if (!response.ok) {
     let msg = 'Failed to download invoice PDF'
     try {
@@ -4089,14 +3985,11 @@ export const downloadBillInvoicePdf = async (billId, options = {}) => {
     } catch { }
     throw new Error(msg)
   }
-  const disposition = response.headers.get('content-disposition') || ''
-  const match = disposition.match(/filename\*?=(?:UTF-8'')?"?([^";\n]+)"?/i)
-  const filename = match?.[1] ? decodeURIComponent(match[1]) : `Invoice_Bill_${billId}.pdf`
   const blob = await response.blob()
   const url = window.URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = filename
+  a.download = `Invoice_Bill_${billId}.pdf`
   document.body.appendChild(a)
   a.click()
   window.URL.revokeObjectURL(url)
@@ -4136,7 +4029,7 @@ function pharmacistPrescriptionRequest(path, payload) {
 export const pharmacistPrescriptionApi = {
   create: (payload) => createDispensingDraft(payload),
   update: (id, payload) => updateDispensingDraft(id, payload),
-  submit: (id) => submitDispensingDraft(id),
+  submit: (id, payload) => submitDispensingDraft(id, payload),
   listDrafts: (params) => listDispensingDrafts(params),
   getDraft: (id) => getDispensingDraft(id),
   patients: (params) => getDispensingPatients(params),
@@ -4429,8 +4322,6 @@ export const getSuperAdminRevenueReport = async (params = {}, options = {}) => {
   const unwrapRecords = (res) => {
     if (!res) return []
     if (Array.isArray(res)) return res
-    if (Array.isArray(res.pharmacyRevenue)) return res.pharmacyRevenue
-    if (Array.isArray(res.data?.pharmacyRevenue)) return res.data.pharmacyRevenue
     if (Array.isArray(res.data)) return res.data
     if (Array.isArray(res.items)) return res.items
     if (Array.isArray(res.records)) return res.records
@@ -4442,8 +4333,7 @@ export const getSuperAdminRevenueReport = async (params = {}, options = {}) => {
   }
 
   const records = unwrapRecords(response)
-  const summary = response?.summary ?? response?.data?.summary ?? null
-  return { success: true, data: records, items: records, summary }
+  return { success: true, data: records, items: records }
 }
 
 export const exportSuperAdminRevenueExcel = async (paramsOrRecords = {}) => {
@@ -4789,7 +4679,10 @@ function roleNotificationApi(base, authRole) {
       }
       // PharmacyAdmin and Pharmacist: GET /api/notifications/unread-count
       // Read unreadCount directly from server.
-      const response = await request('notifications/unread-count', { ...options, authRole }).catch(() => ({ unreadCount: 0 }))
+      const response = await request('notifications/unread-count', { ...options, authRole }).catch((err) => {
+        if (isAbortError(err)) throw err
+        return { unreadCount: 0 }
+      })
       const body = response?.data ?? response
       const rawCount = body?.unreadCount ?? body?.data?.unreadCount ?? body?.count ?? response?.unreadCount ?? (typeof body === 'number' ? body : 0)
       const unreadCount = Number.isFinite(Number(rawCount)) ? Math.max(0, Math.floor(Number(rawCount))) : 0

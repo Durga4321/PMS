@@ -109,6 +109,7 @@ export default function Dashboard() {
   const [notifFilter, setNotifFilter] = useState('All')
   const requestId = useRef(0)
   const lastSyncRef = useRef(0)
+  const isReloadingRef = useRef(false)
   const location = useLocation()
 
   // Dispense modal state
@@ -118,6 +119,8 @@ export default function Dashboard() {
   const [dispensingLoading, setDispensingLoading] = useState(false)
 
   const reloadDashboard = useCallback(({ silent = false } = {}) => {
+    if (silent && isReloadingRef.current) return Promise.resolve()
+    isReloadingRef.current = true
     const id = ++requestId.current
     lastSyncRef.current = Date.now()
     if (silent) setRefreshing(true)
@@ -151,9 +154,11 @@ export default function Dashboard() {
           })
       )
     ).finally(() => {
-      if (id !== requestId.current) return
-      setLoading(false)
-      setRefreshing(false)
+      if (id === requestId.current) {
+        isReloadingRef.current = false
+        setLoading(false)
+        setRefreshing(false)
+      }
     })
   }, [])
 
@@ -178,7 +183,7 @@ export default function Dashboard() {
     const onVisibility = () => syncLiveQueue(false)
     const onLiveUpdate = () => syncLiveQueue(true)
 
-    const timer = window.setInterval(() => syncLiveQueue(true), 20000)
+    const timer = window.setInterval(() => syncLiveQueue(true), 30000)
     window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onVisibility)
     window.addEventListener('pms:prescriptions-updated', onLiveUpdate)

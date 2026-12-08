@@ -1,52 +1,75 @@
+import { Suspense, lazy } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import ForgotPassword from './pages/ForgotPassword'
 import Login from './pages/Login'
-import PmsLanding from './pages/PmsLanding'
-import PlanInquiry from './pages/PlanInquiry'
-import AcceptInvitation from './pages/AcceptInvitation'
-import ResetPassword from './pages/ResetPassword'
-import VerifyOTP from './pages/VerifyOTP'
-import SuperAdminDashboard from './pages/Super Admin/SuperAdminDashboard'
-import UsersPermissions from './pages/Super Admin/UsersPermissions'
-import Medicines from './pages/Super Admin/Medicines'
-import SystemSettings from './pages/Super Admin/SystemSettings'
-import Reports from './pages/Super Admin/Reports'
-import ActivityLogs from './pages/Super Admin/Audit Logs'
-import Notifications from './pages/Super Admin/Notifications'
-import SubscriptionPlans from './pages/Super Admin/SubscriptionPlans'
-import Admins from './pages/Super Admin/Admins'
-import SuperAdminProfile from './pages/Super Admin/SuperAdminProfile'
-import AdminDashboard from './pages/Admin/AdminDashboard'
-import AdminUsers from './pages/Admin/Users'
-import AdminRolesPermissions from './pages/Admin/RolesPermissions'
-import AdminMedicines from './pages/Admin/Medicines'
-import AdminPharmacies from './pages/Admin/Pharmacies'
-import AdminBranches from './pages/Admin/Branches'
-import AdminStock from './pages/Admin/Stock'
-import AdminPrescriptions from './pages/Admin/Prescriptions'
-import AdminDispensing from './pages/Admin/Dispensing'
-import AdminExpiryAlerts from './pages/Admin/ExpiryAlerts'
-import AdminReports from './pages/Admin/Reports'
-import AdminSettings from './pages/Admin/Settings'
-import AdminSuppliers from './pages/Admin/Suppliers'
-import AdminPurchaseOrders from './pages/Admin/PurchaseOrders'
-import AdminStockTransfers from './pages/Admin/StockTransfers'
-import AdminNotifications from './pages/Admin/Notifications'
-import PharmacistDashboard from './pages/Pharmacist/Dashboard'
-import PharmacistPrescriptions from './pages/Pharmacist/Prescriptions'
-import PharmacistPending from './pages/Pharmacist/Pending'
-import PharmacistDispensing, { DispensingHistory } from './pages/Pharmacist/Dispensing'
-import PharmacistMedicines from './pages/Pharmacist/Medicines'
-import PharmacistBills from './pages/Pharmacist/Bills'
-import PharmacistPayments from './pages/Pharmacist/Payments'
-import PharmacistReturns from './pages/Pharmacist/Returns'
-import PharmacistNotifications from './pages/Pharmacist/Notifications'
 import ToastProvider from './components/ToastProvider'
 import FormValidationGuard from './components/FormValidationGuard'
 import ErrorBoundary from './components/ErrorBoundary'
 import { hasPermission, readAdminPermissions } from './config/permissions'
 import './App.css'
 import './components/RoleScreenStyles.css'
+
+const PmsLanding = lazy(() => import('./pages/PmsLanding'))
+const PlanInquiry = lazy(() => import('./pages/PlanInquiry'))
+const AcceptInvitation = lazy(() => import('./pages/AcceptInvitation'))
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'))
+const ResetPassword = lazy(() => import('./pages/ResetPassword'))
+const VerifyOTP = lazy(() => import('./pages/VerifyOTP'))
+
+const SuperAdminDashboard = lazy(() => import('./pages/Super Admin/SuperAdminDashboard'))
+const UsersPermissions = lazy(() => import('./pages/Super Admin/UsersPermissions'))
+const Medicines = lazy(() => import('./pages/Super Admin/Medicines'))
+const SystemSettings = lazy(() => import('./pages/Super Admin/SystemSettings'))
+const Reports = lazy(() => import('./pages/Super Admin/Reports'))
+const ActivityLogs = lazy(() => import('./pages/Super Admin/Audit Logs'))
+const Notifications = lazy(() => import('./pages/Super Admin/Notifications'))
+const SubscriptionPlans = lazy(() => import('./pages/Super Admin/SubscriptionPlans'))
+const Admins = lazy(() => import('./pages/Super Admin/Admins'))
+const SuperAdminProfile = lazy(() => import('./pages/Super Admin/SuperAdminProfile'))
+
+const AdminDashboard = lazy(() => import('./pages/Admin/AdminDashboard'))
+const AdminUsers = lazy(() => import('./pages/Admin/Users'))
+const AdminRolesPermissions = lazy(() => import('./pages/Admin/RolesPermissions'))
+const AdminMedicines = lazy(() => import('./pages/Admin/Medicines'))
+const AdminPharmacies = lazy(() => import('./pages/Admin/Pharmacies'))
+const AdminBranches = lazy(() => import('./pages/Admin/Branches'))
+const AdminStock = lazy(() => import('./pages/Admin/Stock'))
+const AdminPrescriptions = lazy(() => import('./pages/Admin/Prescriptions'))
+const AdminDispensing = lazy(() => import('./pages/Admin/Dispensing'))
+const AdminExpiryAlerts = lazy(() => import('./pages/Admin/ExpiryAlerts'))
+const AdminReports = lazy(() => import('./pages/Admin/Reports'))
+const AdminSettings = lazy(() => import('./pages/Admin/Settings'))
+const AdminSuppliers = lazy(() => import('./pages/Admin/Suppliers'))
+const AdminPurchaseOrders = lazy(() => import('./pages/Admin/PurchaseOrders'))
+const AdminStockTransfers = lazy(() => import('./pages/Admin/StockTransfers'))
+const AdminNotifications = lazy(() => import('./pages/Admin/Notifications'))
+
+const PharmacistDashboard = lazy(() => import('./pages/Pharmacist/Dashboard'))
+const PharmacistDispensing = lazy(() => import('./pages/Pharmacist/Dispensing'))
+const DispensingHistory = lazy(() => import('./pages/Pharmacist/Dispensing').then((m) => ({ default: m.DispensingHistory })))
+const PharmacistMedicines = lazy(() => import('./pages/Pharmacist/Medicines'))
+const PharmacistBills = lazy(() => import('./pages/Pharmacist/Bills'))
+const PharmacistReturns = lazy(() => import('./pages/Pharmacist/Returns'))
+const PharmacistReports = lazy(() => import('./pages/Pharmacist/Reports'))
+const PharmacistNotifications = lazy(() => import('./pages/Pharmacist/Notifications'))
+
+function RouteLoadingFallback() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      style={{
+        minHeight: '100vh',
+        display: 'grid',
+        placeItems: 'center',
+        color: '#64748b',
+        fontSize: '14px',
+        fontWeight: 500,
+      }}
+    >
+      Loading...
+    </div>
+  )
+}
 
 function AdminPermissionRoute({ module, children }) {
   const permissions = readAdminPermissions()
@@ -59,7 +82,8 @@ function App() {
       <ToastProvider>
         <FormValidationGuard />
         <BrowserRouter>
-          <Routes>
+          <Suspense fallback={<RouteLoadingFallback />}>
+            <Routes>
             <Route path="/" element={<PmsLanding />} />
             <Route path="/plan-inquiry" element={<PlanInquiry />} />
             <Route path="/accept-invitation" element={<AcceptInvitation />} />
@@ -131,14 +155,15 @@ function App() {
             <Route path="/pharmacist/bills" element={<PharmacistBills />} />
             <Route path="/pharmacist/payments" element={<Navigate to="/pharmacist/bills" replace />} />
             <Route path="/pharmacist/returns" element={<PharmacistReturns />} />
-            <Route path="/pharmacist/reports" element={<Navigate to="/pharmacist/dashboard" replace />} />
+            <Route path="/pharmacist/reports" element={<PharmacistReports />} />
             <Route path="/pharmacist/profile" element={<SuperAdminProfile initialTab="profile" roleType="pharmacist" />} />
             <Route path="/pharmacist/change-password" element={<SuperAdminProfile initialTab="password" roleType="pharmacist" />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/verify-otp" element={<VerifyOTP />} />
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="*" element={<Navigate to="/login" replace />} />
-          </Routes>
+            </Routes>
+          </Suspense>
         </BrowserRouter>
       </ToastProvider>
     </ErrorBoundary>

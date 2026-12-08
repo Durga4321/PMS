@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { assignPharmacyAdminRole, getPharmacyAdminRole, getSuperAdminRolePermissions, listPharmacyAdmins, listSuperAdminRoles, updateSuperAdminRolePermissions } from '../../config/api'
 import { useToast } from '../../components/ToastProvider'
 import { PERMISSION_ACTIONS, emptyPermissions, normalizePermissionKey, normalizePermissions } from '../../config/permissions'
@@ -361,12 +361,7 @@ export default function UsersPermissions() {
     }
   }
 
-  const didLoadInitialData = useRef(false)
-  useEffect(() => {
-    if (didLoadInitialData.current) return
-    didLoadInitialData.current = true
-    loadData()
-  }, [])
+  useEffect(() => { loadData() }, [])
 
   const selectedAdmin = admins.find((admin) => String(idOf(admin)) === String(selectedAdminId))
   const selectedRole = roles.find((role) => String(idOf(role)) === String(selectedRoleId))

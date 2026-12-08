@@ -1,6 +1,5 @@
 import { confirmAction } from '../../components/confirmAction'
-import { useEffect, useMemo, useState } from 'react'
-import * as XLSX from 'xlsx'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { useToast } from '../../components/ToastProvider'
 import RowActions from '../../components/RowActions'
 import AdminLayout from './AdminLayout'
@@ -269,20 +268,9 @@ function optionValue(item) {
   return item?.name || item?.category || item?.dosageForm || item?.value || item?.label || ''
 }
 
-function isPharmacyAssignedSession() {
-  const activePharmacyId = String(sessionStorage.getItem('workingPharmacyId') || localStorage.getItem('workingPharmacyId') || '')
-  const assignment = readStoredValue('pharmacyAdminAssignment') || {}
-  const user = readStoredValue('pharmacyAdminUser') || {}
-  return Boolean(assignment?.isPharmacyAssigned || user?.isPharmacyAssigned || activePharmacyId)
-}
-
 export default function Medicines() {
   const { showToast } = useToast()
-  const [medicines, setMedicines] = useState(() => {
-    if (!isPharmacyAssignedSession()) return []
-    const cached = readLocalMedicines()
-    return Array.isArray(cached) ? cached : []
-  })
+  const [medicines, setMedicines] = useState([])
   const [categories, setCategories] = useState([])
   const [dosageForms, setDosageForms] = useState([])
   const [strengths, setStrengths] = useState([])
@@ -556,22 +544,27 @@ export default function Medicines() {
       setLoading(true)
     }
     try {
-      if (!isPharmacyAssignedSession()) {
+      const activePharmacyId = String(sessionStorage.getItem('workingPharmacyId') || localStorage.getItem('workingPharmacyId') || '')
+      const assignment = readStoredValue('pharmacyAdminAssignment') || {}
+      const user = readStoredValue('pharmacyAdminUser') || {}
+      const isAssigned = Boolean(assignment?.isPharmacyAssigned || user?.isPharmacyAssigned || activePharmacyId)
+      if (!isAssigned) {
         setMedicines([])
         setMetrics({ total: 0, active: 0, lowStock: 0, outStock: 0, categoriesCount: 0 })
         setLoading(false)
         return
       }
 
-      // Keep existing rows visible while refreshing so metrics and table don't flash 0/skeletons.
+      if (forceFresh) {
+        clearLocalMedicinesCache()
+        setMedicines([])
+      }
+
       const response = await (query
         ? searchMedicines({ search: query, q: query, category, dosageForm })
         : listMedicines({ search: query, q: query, category, dosageForm }))
       const list = normalizeList(response)
       if (Array.isArray(list)) {
-        if (forceFresh) {
-          clearLocalMedicinesCache()
-        }
         writeLocalMedicines(list)
         setMedicines(list)
       }
@@ -634,18 +627,27 @@ export default function Medicines() {
       loadMedicines()
       loadSummaryMetrics()
     }
+    function handleStorageSync(e) {
+      if (e?.key && !['workingPharmacyId', 'workingBranchId', 'pharmacyAdminAssignment', 'pharmacyAdminUser'].includes(e.key)) {
+        return
+      }
+      handleStockSync()
+    }
     window.addEventListener('pms:medicines-updated', handleStockSync)
     window.addEventListener('pms:stock-updated', handleStockSync)
-    window.addEventListener('storage', handleStockSync)
+    window.addEventListener('storage', handleStorageSync)
     return () => {
       window.removeEventListener('pms:medicines-updated', handleStockSync)
       window.removeEventListener('pms:stock-updated', handleStockSync)
-      window.removeEventListener('storage', handleStockSync)
+      window.removeEventListener('storage', handleStorageSync)
     }
   }, [])
 
+  const deferredQuery = useDeferredValue(query)
+
   // Filtered local medicines list matching query across relevant Excel fields
   const filteredMedicines = useMemo(() => {
+    const searchVal = String(deferredQuery || '').toLowerCase()
     return branchFilteredMedicines.filter((medicine) => {
       const nameVal = String(getName(medicine) || '').toLowerCase()
       const genVal = String(medicine?.genericName || medicine?.GenericName || '').toLowerCase()
@@ -654,7 +656,6 @@ export default function Medicines() {
       const batchVal = String(medicine?.batchNumber || medicine?.BatchNumber || '').toLowerCase()
       const mfgVal = String(medicine?.manufacturer || medicine?.Manufacturer || '').toLowerCase()
       const supVal = String(medicine?.supplierName || medicine?.SupplierName || '').toLowerCase()
-      const searchVal = String(query || '').toLowerCase()
 
       const matchesSearch = !searchVal ||
         nameVal.includes(searchVal) ||
@@ -683,7 +684,7 @@ export default function Medicines() {
 
       return matchesSearch && matchesCategory && matchesDosage && matchesStatus
     })
-  }, [category, dosageForm, branchFilteredMedicines, query, statusFilter])
+  }, [category, dosageForm, branchFilteredMedicines, deferredQuery, statusFilter])
 
   function openCreate() {
     setEditing(null)
@@ -942,7 +943,7 @@ export default function Medicines() {
   }
 
   async function parseMedicineFile(file) {
-    const buffer = await file.arrayBuffer()
+    const [buffer, XLSX] = await Promise.all([file.arrayBuffer(), import('xlsx')])
     const workbook = XLSX.read(buffer, { type: 'array', cellDates: true })
     const firstSheet = workbook.Sheets[workbook.SheetNames[0]]
     const rows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' })
@@ -1118,6 +1119,7 @@ export default function Medicines() {
           LastPurchase: '2026-08-13'
         }
       ]
+      const XLSX = await import('xlsx')
       const ws = XLSX.utils.json_to_sheet(sampleHeaders)
       const wb = XLSX.utils.book_new()
       XLSX.utils.book_append_sheet(wb, ws, 'Medicines')

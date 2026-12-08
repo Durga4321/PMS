@@ -217,9 +217,9 @@ test('[Audit] Dispensing: manual prescription payload constructs backend-complia
   assert.equal(payload.medicines.length, 1)
   assert.equal(payload.medicines[0].medicineName, 'Metformin 500mg')
   assert.equal(payload.medicines[0].dosage, '1-0-1')
-  assert.equal(payload.medicines[0].morning, 1)
-  assert.equal(payload.medicines[0].afternoon, 0)
-  assert.equal(payload.medicines[0].evening, 1)
+  assert.equal(payload.medicines[0].morning, true)
+  assert.equal(payload.medicines[0].afternoon, false)
+  assert.equal(payload.medicines[0].evening, true)
   assert.equal(payload.medicines[0].days, 30)
   assert.equal(payload.medicines[0].quantity, 60)
 })
@@ -425,14 +425,15 @@ test('[Audit] Permissions: pharmacist view navigation respects permissions or de
     'Medicines',
     'Bills',
     'Returns',
+    'Reports',
     'Notifications',
   ]
-  assert.equal(defaultNavLabels.length, 6)
+  assert.equal(defaultNavLabels.length, 7)
   assert.ok(defaultNavLabels.includes('Dashboard'))
   assert.ok(defaultNavLabels.includes('Dispensing'))
   assert.ok(defaultNavLabels.includes('Medicines'))
   assert.ok(defaultNavLabels.includes('Bills'))
   assert.ok(defaultNavLabels.includes('Returns'))
-  assert.ok(!defaultNavLabels.includes('Reports'))
+  assert.ok(defaultNavLabels.includes('Reports'))
   assert.ok(defaultNavLabels.includes('Notifications'))
 })

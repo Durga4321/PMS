@@ -1,5 +1,5 @@
 import { confirmAction } from '../../components/confirmAction'
-import { useEffect, useState, useMemo } from 'react'
+import { useDeferredValue, useEffect, useState, useMemo } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useToast } from '../../components/ToastProvider'
 import RowActions from '../../components/RowActions'
@@ -737,15 +737,21 @@ export default function Stock({ initialView }) {
     return readLocalMedicines()
   }, [medicinesList, items])
 
+  const deferredSearch = useDeferredValue(search)
+
   // Filtered Inventory list
   const filteredItems = useMemo(() => {
+    const query = deferredSearch.trim().toLowerCase()
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    const todayMs = today.getTime()
+
     return items.filter(item => {
       const name = (item?.medicineName || item?.name || '').toLowerCase()
       const generic = (item?.genericName || '').toLowerCase()
       const batch = (item?.batchNo || item?.batchNumber || item?.code || item?.medicineCode || '').toLowerCase()
       const category = (item?.category || item?.categoryName || '').toLowerCase()
       const dosage = (item?.dosageForm || '').toLowerCase()
-      const query = search.trim().toLowerCase()
 
       const matchesSearch = !query ||
         name.includes(query) ||
@@ -773,11 +779,9 @@ export default function Stock({ initialView }) {
       if (daysLeft === 999 && item?.expiryDate && item?.expiryDate !== '-') {
         const d = parseFlexibleDate(item.expiryDate)
         if (d) {
-          const today = new Date()
-          today.setHours(0, 0, 0, 0)
           const target = new Date(d)
           target.setHours(0, 0, 0, 0)
-          daysLeft = Math.round((target - today) / (24 * 60 * 60 * 1000))
+          daysLeft = Math.round((target.getTime() - todayMs) / (24 * 60 * 60 * 1000))
         }
       }
 
@@ -798,7 +802,7 @@ export default function Stock({ initialView }) {
 
       return matchesSearch && matchesCategory && matchesStatus && matchesExpiry
     })
-  }, [items, search, categoryFilter, statusFilter, expiryFilter])
+  }, [items, deferredSearch, categoryFilter, statusFilter, expiryFilter])
 
   // Form Submissions
   async function handleAddStockSubmit(e) {
