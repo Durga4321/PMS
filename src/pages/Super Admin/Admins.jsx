@@ -429,7 +429,7 @@ function Admins() {
               {loading ? (
                 <p>Loading pharmacy admins...</p>
               ) : error ? (
-                <p className="admins-header-error">Failed to load admins</p>
+                <p className="admins-header-error"></p>
               ) : (
                 <p>{filteredAdmins.length} {filteredAdmins.length === 1 ? 'admin' : 'admins'} found</p>
               )}

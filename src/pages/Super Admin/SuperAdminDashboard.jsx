@@ -12,6 +12,7 @@ const unwrap = (response) => response?.data?.dashboard || response?.data || resp
 const pick = (item, keys, fallback = '-') => keys.map((key) => item?.[key]).find((value) => value !== undefined && value !== null && value !== '') ?? fallback
 const items = (source, keys) => keys.map((key) => source?.[key]).find(Array.isArray) || []
 const money = (amount) => typeof amount === 'number' ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(amount) : amount || '₹0.00'
+
 const numeric = (value) => Number(String(value ?? 0).replace(/[^0-9.-]/g, '')) || 0
 const percent = (value) => `${numeric(value) >= 0 ? '+' : ''}${numeric(value)}%`
 
@@ -397,7 +398,7 @@ function SuperAdminDashboard() {
                           <small>Pharmacies</small>
                         </div>
                         <span className="sub-rev-kpi-meta">
-                          ● {subscriptionStats.activePlansCount} Active Plans • 100% Subscribed
+                          • {subscriptionStats.activePlansCount} Active Plans • 100% Subscribed
                         </span>
                       </div>
                     </div>
@@ -459,7 +460,6 @@ function SuperAdminDashboard() {
                   </div>
                 </div>
               </article>
-
               <article className="reference-card-activities">
                 <div className="charts-header">
                   <div className="charts-header-left">

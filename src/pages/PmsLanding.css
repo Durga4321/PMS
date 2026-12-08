@@ -82,6 +82,56 @@ body:has(.pms-landing) #root { height:auto; min-height:100vh; overflow:visible; 
 .pms-module-card:hover,.pms-role-grid article:hover,.pms-testimonial-grid article:hover { transform:translateY(-5px); border-color:#9ce5df; box-shadow:0 16px 28px rgba(0,99,105,.12); }
 @media (prefers-reduced-motion:reduce) { *,*::before,*::after { animation-duration:.01ms!important; transition-duration:.01ms!important; scroll-behavior:auto!important; } }
 
+/* Improve readability across the public landing page without changing its layout. */
+.pms-landing .pms-nav nav { font-size: 14px; }
+.pms-landing .pms-nav-actions { font-size: 12px; }
+.pms-landing .pms-logo small { font-size: 9px; }
+.pms-landing .pms-eyebrow { font-size: 11px; }
+.pms-landing .pms-hero-copy > p { font-size: 16px; line-height: 1.55; }
+.pms-landing .pms-primary,
+.pms-landing .pms-secondary { min-height: 42px; font-size: 14px; }
+.pms-landing .pms-trust { font-size: 12px; }
+.pms-landing .pms-stats strong { font-size: 16px; }
+.pms-landing .pms-stats small { font-size: 11px; }
+.pms-landing .pms-section-heading p { font-size: 15px; }
+.pms-landing .pms-module-card h3 { font-size: 16px; }
+.pms-landing .pms-module-card p { font-size: 13px; line-height: 1.55; }
+.pms-landing .pms-centered p { font-size: 15px; }
+.pms-landing .pms-steps h3 { font-size: 14px; }
+.pms-landing .pms-steps p { font-size: 12px; line-height: 1.5; }
+.pms-landing .pms-steps article > span { font-size: 12px; }
+.pms-landing .pms-role-intro p { font-size: 14px; }
+.pms-landing .pms-role-grid h3 { font-size: 14px; }
+.pms-landing .pms-role-grid p { font-size: 12px; line-height: 1.5; }
+.pms-landing .pms-showcase-copy p { font-size: 14px; }
+.pms-landing .pms-showcase-copy ul { font-size: 12px; }
+.pms-landing .pms-insights span { font-size: 11px; }
+.pms-landing .pms-insights strong { font-size: 12px; }
+.pms-landing .pms-testimonial-grid p { font-size: 13px; line-height: 1.55; }
+.pms-landing .pms-testimonial-grid strong { font-size: 12px; }
+.pms-landing .pms-testimonial-grid small { font-size: 11px; }
+.pms-landing .pms-pricing-toggle button { font-size: 14px; }
+.pms-landing .pms-pricing-save-badge { font-size: 12px; }
+.pms-landing .pms-pricing-card-header p { font-size: 14px; }
+.pms-landing .pms-pricing-price span { font-size: 14px; }
+.pms-landing .pms-pricing-features li { font-size: 14px; }
+.pms-landing .pms-pricing-cta a { font-size: 14px; }
+.pms-landing .pms-pricing-note { font-size: 13px; }
+.pms-landing .pms-cta p { font-size: 14px; line-height: 1.5; }
+.pms-landing .pms-footer p { font-size: 12px; }
+.pms-landing .pms-footer small { font-size: 10px; }
+.pms-landing .pms-footer-links b { font-size: 13px; }
+.pms-landing .pms-footer-links a { font-size: 12px; }
+
+@media (max-width: 720px) {
+  .pms-landing .pms-nav nav { font-size: 12px; }
+  .pms-landing .pms-module-card p,
+  .pms-landing .pms-role-grid p,
+  .pms-landing .pms-steps p,
+  .pms-landing .pms-pricing-features li { font-size: 14px; }
+  .pms-landing .pms-testimonial-grid p { font-size: 14px; }
+}
+
 /* Keep all landing-page accents in sync with the selected palette. */
 [data-pms-theme] .pms-landing {
   --mint: color-mix(in srgb, var(--pms-accent) 12%, var(--pms-surface));
