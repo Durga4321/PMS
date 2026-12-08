@@ -71,21 +71,32 @@ function SuperAdminDashboard() {
 
   useEffect(() => {
     let active = true
-    const loadActivities = async () => {
+    let lastLoadedAt = 0
+    let inFlight = false
+    const loadActivities = async (fromFocus = false) => {
+      if (!active || inFlight) return
+      if (fromFocus && (document.visibilityState === 'hidden' || Date.now() - lastLoadedAt < 30000)) return
+      inFlight = true
       setActivitiesLoading(true)
       setActivitiesError('')
       try {
         const response = await getSuperAdminAuditLogs()
         const rows = [response, response?.data, ...['items', 'results', 'records', 'logs', 'audits'].flatMap((key) => [response?.[key], response?.data?.[key]])].find(Array.isArray) || []
-        if (active) setAuditActivities(rows)
+        if (active) {
+          setAuditActivities(rows)
+          lastLoadedAt = Date.now()
+        }
       } catch {
         if (active) setActivitiesError('Unable to load recent activities.')
       } finally {
+        inFlight = false
         if (active) setActivitiesLoading(false)
       }
     }
-    loadActivities()
-    return () => { active = false }
+    loadActivities(false)
+    const onFocus = () => loadActivities(true)
+    window.addEventListener('focus', onFocus)
+    return () => { active = false; window.removeEventListener('focus', onFocus) }
   }, [])
 
   async function loadDashboard() {
@@ -128,10 +139,7 @@ function SuperAdminDashboard() {
     })
   }
 
-  const didLoadInitialDashboard = useRef(false)
   useEffect(() => {
-    if (didLoadInitialDashboard.current) return
-    didLoadInitialDashboard.current = true
     loadDashboard()
     return () => { dashboardRequest.current += 1 }
   }, [])

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import UserProfileMenu from '../../components/UserProfileMenu'
 import ThemeToggle from '../../components/ThemeToggle'
 import NotificationBell from '../../components/NotificationBell'
-import TopbarNavSearch from '../../components/TopbarNavSearch'
 import AdminSidebar from './AdminSidebar'
 import { adminNavigation } from './adminNavigation'
 import { canonicalModule, hasPermission, normalizePermissions, permissionSource, readAdminPermissions } from '../../config/permissions'
@@ -25,7 +25,10 @@ function readStoredValue(key) {
 }
 
 function AdminLayout({ activeLabel, title, subtitle, headerAction, children }) {
+  const navigate = useNavigate()
   const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [showResults, setShowResults] = useState(false)
   const [permissions, setPermissions] = useState(readAdminPermissions)
   const user = readStoredValue('pharmacyAdminUser') || {}
   const assignment = readStoredValue('pharmacyAdminAssignment') || {}
@@ -180,6 +183,23 @@ function AdminLayout({ activeLabel, title, subtitle, headerAction, children }) {
       })
   }, [])
   
+  const results = useMemo(() => {
+    const value = query.trim().toLowerCase()
+    if (!value) return visibleNavigation
+    return visibleNavigation.filter((item) => item.label.toLowerCase().includes(value))
+  }, [query, visibleNavigation])
+
+  function goTo(path) {
+    setQuery('')
+    setShowResults(false)
+    navigate(path)
+  }
+
+  function submitSearch(event) {
+    event.preventDefault()
+    if (results[0]) goTo(results[0].path)
+  }
+
   function handleMenuToggle() {
     if (window.innerWidth <= 1024) {
       setOpen(!open)
@@ -199,11 +219,31 @@ function AdminLayout({ activeLabel, title, subtitle, headerAction, children }) {
             <Icon><path d="M4 6h16M4 12h16M4 18h16" /></Icon>
           </button>
           
-          <TopbarNavSearch
-            items={visibleNavigation}
-            activeLabel={activeLabel}
-            placeholder="Search dashboard, medicines, pharmacists, reports..."
-          />
+          <form
+            className="branch-admin-top-search"
+            onSubmit={submitSearch}
+            onBlur={() => window.setTimeout(() => setShowResults(false), 120)}
+          >
+            <Icon><circle cx="11" cy="11" r="6" /><path d="m16 16 4 4" /></Icon>
+            <input
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value)
+                setShowResults(true)
+              }}
+              onFocus={() => setShowResults(true)}
+              placeholder="Search dashboard, medicines, pharmacists, reports..."
+            />
+            {showResults ? (
+              <div className="branch-admin-search-results">
+                {results.length ? results.slice(0, 7).map((item) => (
+                  <button type="button" key={item.path} onMouseDown={(event) => event.preventDefault()} onClick={() => goTo(item.path)}>
+                    {item.label}
+                  </button>
+                )) : <span>No matching module</span>}
+              </div>
+            ) : null}
+          </form>
 
           <div className="header-right-actions">
             <ThemeToggle />

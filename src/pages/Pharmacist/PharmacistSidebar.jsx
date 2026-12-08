@@ -1,10 +1,16 @@
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { pharmacistNavigation } from './pharmacistNavigation'
 import { hasPharmacistPermission, readPharmacistPermissions } from '../../config/permissions'
 import { useNotificationCount } from '../../services/notificationManager'
 import '../Admin/AdminSidebar.css'
 import './PharmacistSidebar.css'
+
+const PharmacistSidebarUnreadBadge = memo(function PharmacistSidebarUnreadBadge() {
+  const unreadCount = useNotificationCount('pharmacist')
+  if (unreadCount <= 0) return null
+  return <span className="sidebar-unread-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>
+})
 
 function getStoredAppName() {
   try {
@@ -24,7 +30,6 @@ function PharmacistSidebar({ activeLabel, onNavigate }) {
   const location = useLocation()
   const [appName, setAppName] = useState(getStoredAppName)
   const [permissions, setPermissions] = useState(readPharmacistPermissions)
-  const unreadCount = useNotificationCount('pharmacist')
 
   function goTo(path) {
     navigate(path)
@@ -57,8 +62,11 @@ function PharmacistSidebar({ activeLabel, onNavigate }) {
     }
   }, [])
 
-  const visibleNavigation = pharmacistNavigation.filter((item) =>
-    item.label === 'Dashboard' || item.label === 'Notifications' || hasPharmacistPermission(permissions, item.label, 'view')
+  const visibleNavigation = useMemo(
+    () => pharmacistNavigation.filter((item) =>
+      item.label === 'Dashboard' || item.label === 'Notifications' || hasPharmacistPermission(permissions, item.label, 'view')
+    ),
+    [permissions]
   )
 
   return (
@@ -93,9 +101,7 @@ function PharmacistSidebar({ activeLabel, onNavigate }) {
                 {icon}
               </span>
               <span className="nav-label">{label}</span>
-              {isNotification && unreadCount > 0 ? (
-                <span className="sidebar-unread-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>
-              ) : null}
+              {isNotification ? <PharmacistSidebarUnreadBadge /> : null}
             </button>
           )
         })}
@@ -105,4 +111,4 @@ function PharmacistSidebar({ activeLabel, onNavigate }) {
   )
 }
 
-export default PharmacistSidebar
+export default memo(PharmacistSidebar)

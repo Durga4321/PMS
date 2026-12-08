@@ -45,12 +45,122 @@ const PharmacistBills = lazy(() => import('./pages/Pharmacist/Bills'))
 const PharmacistPayments = lazy(() => import('./pages/Pharmacist/Payments'))
 const PharmacistReturns = lazy(() => import('./pages/Pharmacist/Returns'))
 const PharmacistNotifications = lazy(() => import('./pages/Pharmacist/Notifications'))
+import { Suspense, lazy } from 'react'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import Login from './pages/Login'
 import ToastProvider from './components/ToastProvider'
 import FormValidationGuard from './components/FormValidationGuard'
 import ErrorBoundary from './components/ErrorBoundary'
 import { hasPermission, readAdminPermissions } from './config/permissions'
 import './App.css'
 import './components/RoleScreenStyles.css'
+
+const CHUNK_RELOAD_STORAGE_KEY = 'pms_chunk_reload_at'
+const CHUNK_RELOAD_COOLDOWN_MS = 10000
+
+function isDynamicImportError(error) {
+  const message = String(error?.message || error || '')
+  return (
+    message.includes('Failed to fetch dynamically imported module') ||
+    message.includes('Importing a module script failed') ||
+    message.includes('error loading dynamically imported module') ||
+    error?.name === 'ChunkLoadError'
+  )
+}
+
+function lazyWithRetry(importer) {
+  return lazy(async () => {
+    try {
+      return await importer()
+    } catch (error) {
+      if (!isDynamicImportError(error)) throw error
+
+      // Brief retry handles transient Vite dev server restarts (e.g. after vite.config.js edits).
+      await new Promise((resolve) => window.setTimeout(resolve, 250))
+      try {
+        return await importer()
+      } catch (retryError) {
+        if (!isDynamicImportError(retryError)) throw retryError
+
+        try {
+          const lastReload = Number(sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY) || 0)
+          const now = Date.now()
+          if (!lastReload || now - lastReload > CHUNK_RELOAD_COOLDOWN_MS) {
+            sessionStorage.setItem(CHUNK_RELOAD_STORAGE_KEY, String(now))
+            window.location.reload()
+            return new Promise(() => {})
+          }
+        } catch {
+          // Ignore storage access errors and fall through to ErrorBoundary.
+        }
+        throw retryError
+      }
+    }
+  })
+}
+
+const PmsLanding = lazyWithRetry(() => import('./pages/PmsLanding'))
+const PlanInquiry = lazyWithRetry(() => import('./pages/PlanInquiry'))
+const AcceptInvitation = lazyWithRetry(() => import('./pages/AcceptInvitation'))
+const ForgotPassword = lazyWithRetry(() => import('./pages/ForgotPassword'))
+const ResetPassword = lazyWithRetry(() => import('./pages/ResetPassword'))
+const VerifyOTP = lazyWithRetry(() => import('./pages/VerifyOTP'))
+
+const SuperAdminDashboard = lazyWithRetry(() => import('./pages/Super Admin/SuperAdminDashboard'))
+const UsersPermissions = lazyWithRetry(() => import('./pages/Super Admin/UsersPermissions'))
+const Medicines = lazyWithRetry(() => import('./pages/Super Admin/Medicines'))
+const SystemSettings = lazyWithRetry(() => import('./pages/Super Admin/SystemSettings'))
+const Reports = lazyWithRetry(() => import('./pages/Super Admin/Reports'))
+const ActivityLogs = lazyWithRetry(() => import('./pages/Super Admin/Audit Logs'))
+const Notifications = lazyWithRetry(() => import('./pages/Super Admin/Notifications'))
+const SubscriptionPlans = lazyWithRetry(() => import('./pages/Super Admin/SubscriptionPlans'))
+const Admins = lazyWithRetry(() => import('./pages/Super Admin/Admins'))
+const SuperAdminProfile = lazyWithRetry(() => import('./pages/Super Admin/SuperAdminProfile'))
+
+const AdminDashboard = lazyWithRetry(() => import('./pages/Admin/AdminDashboard'))
+const AdminUsers = lazyWithRetry(() => import('./pages/Admin/Users'))
+const AdminRolesPermissions = lazyWithRetry(() => import('./pages/Admin/RolesPermissions'))
+const AdminMedicines = lazyWithRetry(() => import('./pages/Admin/Medicines'))
+const AdminPharmacies = lazyWithRetry(() => import('./pages/Admin/Pharmacies'))
+const AdminBranches = lazyWithRetry(() => import('./pages/Admin/Branches'))
+const AdminStock = lazyWithRetry(() => import('./pages/Admin/Stock'))
+const AdminPrescriptions = lazyWithRetry(() => import('./pages/Admin/Prescriptions'))
+const AdminDispensing = lazyWithRetry(() => import('./pages/Admin/Dispensing'))
+const AdminExpiryAlerts = lazyWithRetry(() => import('./pages/Admin/ExpiryAlerts'))
+const AdminReports = lazyWithRetry(() => import('./pages/Admin/Reports'))
+const AdminSettings = lazyWithRetry(() => import('./pages/Admin/Settings'))
+const AdminSuppliers = lazyWithRetry(() => import('./pages/Admin/Suppliers'))
+const AdminPurchaseOrders = lazyWithRetry(() => import('./pages/Admin/PurchaseOrders'))
+const AdminStockTransfers = lazyWithRetry(() => import('./pages/Admin/StockTransfers'))
+const AdminNotifications = lazyWithRetry(() => import('./pages/Admin/Notifications'))
+
+const PharmacistDashboard = lazyWithRetry(() => import('./pages/Pharmacist/Dashboard'))
+const PharmacistDispensing = lazyWithRetry(() => import('./pages/Pharmacist/Dispensing'))
+const DispensingHistory = lazyWithRetry(() => import('./pages/Pharmacist/Dispensing').then((m) => ({ default: m.DispensingHistory })))
+const PharmacistMedicines = lazyWithRetry(() => import('./pages/Pharmacist/Medicines'))
+const PharmacistBills = lazyWithRetry(() => import('./pages/Pharmacist/Bills'))
+const PharmacistReturns = lazyWithRetry(() => import('./pages/Pharmacist/Returns'))
+const PharmacistReports = lazyWithRetry(() => import('./pages/Pharmacist/Reports'))
+const PharmacistNotifications = lazyWithRetry(() => import('./pages/Pharmacist/Notifications'))
+
+function RouteLoadingFallback() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      style={{
+        minHeight: '100vh',
+        display: 'grid',
+        placeItems: 'center',
+        color: '#64748b',
+        fontSize: '14px',
+        fontWeight: 500,
+      }}
+    >
+      Loading...
+    </div>
+  )
+}
 
 function AdminPermissionRoute({ module, children }) {
   const permissions = readAdminPermissions()
@@ -65,6 +175,8 @@ function App() {
         <BrowserRouter>
           <Suspense fallback={<div role="status" style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: '#475569', background: '#f8fafc', fontWeight: 600 }}>Loading page...</div>}>
           <Routes>
+          <Suspense fallback={<RouteLoadingFallback />}>
+            <Routes>
             <Route path="/" element={<PmsLanding />} />
             <Route path="/plan-inquiry" element={<PlanInquiry />} />
             <Route path="/request-demo" element={<DemoRequest />} />
@@ -137,7 +249,7 @@ function App() {
             <Route path="/pharmacist/bills" element={<PharmacistBills />} />
             <Route path="/pharmacist/payments" element={<Navigate to="/pharmacist/bills" replace />} />
             <Route path="/pharmacist/returns" element={<PharmacistReturns />} />
-            <Route path="/pharmacist/reports" element={<Navigate to="/pharmacist/dashboard" replace />} />
+            <Route path="/pharmacist/reports" element={<PharmacistReports />} />
             <Route path="/pharmacist/profile" element={<SuperAdminProfile initialTab="profile" roleType="pharmacist" />} />
             <Route path="/pharmacist/change-password" element={<SuperAdminProfile initialTab="password" roleType="pharmacist" />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
@@ -145,6 +257,7 @@ function App() {
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="*" element={<Navigate to="/login" replace />} />
           </Routes>
+            </Routes>
           </Suspense>
         </BrowserRouter>
       </ToastProvider>

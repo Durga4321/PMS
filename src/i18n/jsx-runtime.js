@@ -24,7 +24,23 @@ function localizedElement(tag) {
   if (!elements.has(tag)) {
     function LocalizedElement(props) {
       const language = useLanguage()
-      if (props.translate === 'no' || ignored.has(tag)) return createElement(tag, props)
+      if (props.translate === 'no') return createElement(tag, props)
+      if (language !== 'te') {
+        if (tag === 'label') {
+          return createElement(tag, { ...props, 'data-pms-source-text': sourceText(props.children) })
+        }
+        if (tag === 'input' || tag === 'textarea') {
+          return createElement(tag, {
+            ...props,
+            'data-pms-source-placeholder': props.placeholder,
+            'data-pms-source-label': props['aria-label'],
+          })
+        }
+        if (tag === 'option' && props.value === undefined && typeof props.children === 'string') {
+          return createElement(tag, { ...props, value: props.children })
+        }
+        return createElement(tag, props)
+      }
       const next = { ...props }
       // Validation identifies fields from their original labels, independently
       // of the display language. Never include input values in this metadata.
@@ -49,7 +65,7 @@ function localizedElement(tag) {
 }
 
 export function localizeType(type) {
-  return typeof type === 'string' ? localizedElement(type) : type
+  return typeof type === 'string' && !ignored.has(type) ? localizedElement(type) : type
 }
 
 export function jsx(type, props, key) { return reactJsx(localizeType(type), props, key) }

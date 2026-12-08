@@ -168,18 +168,19 @@ export const PHARMACIST_MODULES = [
   'Dashboard',
   'Dispensing',
   'Medicines',
-  'Bills & Payments',
+  'Bills',
   'Returns',
+  'Reports',
   'Notifications'
 ]
 
 export const PHARMACIST_MODULE_ALIASES = {
-  Dashboard: ['dashboard', 'overview'],
-  Dispensing: ['dispensing', 'prescriptions', 'pending', 'sales', 'billing'],
-  Medicines: ['medicines', 'medicine', 'catalogue', 'inventory', 'stock'],
-  'Bills & Payments': ['bills & payments', 'bills and payments', 'bills', 'billing', 'invoices', 'payments', 'payment'],
+  Dashboard: ['dashboard'],
+  Dispensing: ['dispensing', 'sales', 'billing'],
+  Medicines: ['medicines', 'medicine', 'catalogue'],
   Bills: ['bills', 'billing', 'invoices', 'bills & payments', 'bills and payments', 'payments', 'payment'],
-  Returns: ['returns', 'return', 'refunds'],
+  Returns: ['returns', 'return'],
+  Reports: ['reports', 'report'],
   Notifications: ['notifications', 'notification', 'alerts', 'alert'],
 }
 

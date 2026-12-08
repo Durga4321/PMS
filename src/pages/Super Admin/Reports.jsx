@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import {
   exportSuperAdminRevenueExcel,
   exportSuperAdminRevenuePdf,
@@ -118,6 +118,7 @@ function Icon({ children }) {
 function Reports() {
   const [records, setRecords] = useState([])
   const [query, setQuery] = useState('')
+  const deferredQuery = useDeferredValue(query)
   const [filter, setFilter] = useState('All')
   const [adminFilter, setAdminFilter] = useState('')
   const [branchFilter, setBranchFilter] = useState('')
@@ -181,7 +182,7 @@ function Reports() {
 
   const filteredRecords = useMemo(() => records.filter((record) => {
     const text = [record.admin, record.branch, record.revenue, record.sales, record.status].join(' ').toLowerCase()
-    const matchesQuery = !query.trim() || text.includes(query.trim().toLowerCase())
+    const matchesQuery = !deferredQuery.trim() || text.includes(deferredQuery.trim().toLowerCase())
     const date = record.date ? new Date(record.date) : null
     const matchesStart = !startDate || !date || date >= new Date(`${startDate}T00:00:00`)
     const matchesEnd = !endDate || !date || date <= new Date(`${endDate}T23:59:59`)
@@ -195,7 +196,7 @@ function Reports() {
       String(record.branch || '').toLowerCase() === branchFilter.toLowerCase() ||
       String(record.branch || '').toLowerCase().includes(branchFilter.toLowerCase())
     return matchesQuery && matchesStart && matchesEnd && matchesStatus && matchesAdmin && matchesBranch
-  }), [endDate, filter, query, records, startDate, adminFilter, branchFilter])
+  }), [endDate, filter, deferredQuery, records, startDate, adminFilter, branchFilter])
 
   const totals = useMemo(() => {
     const revenue = filteredRecords.reduce((sum, record) => sum + record.revenue, 0)
