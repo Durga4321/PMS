@@ -1,16 +1,12 @@
 import { useEffect, useMemo, useState, useCallback } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { fetchSubscriptionPlans, getSubscriptionPlans, fetchSubscriptionPlansFromServer } from '../services/subscriptionPlansService'
-<<<<<<< HEAD
 import { submitPlanInquiry } from '../services/planInquiryService'
 import {
   submitPublicDemoRequest,
   createPublicSubscriptionCheckout,
   verifyPublicSubscriptionCheckout,
 } from '../config/api'
-=======
-import { createPublicSubscriptionCheckout, verifyPublicSubscriptionPayment } from '../config/api'
->>>>>>> upstream/main
 import { useToast } from '../components/ToastProvider'
 import ThemeToggle from '../components/ThemeToggle'
 import './PlanInquiry.css'
@@ -79,17 +75,10 @@ export default function PlanInquiry() {
   const [selectedPlanId, setSelectedPlanId] = useState(urlPlan)
   const [billingCycle, setBillingCycle] = useState(initialCycle)
   const [submitting, setSubmitting] = useState(false)
-<<<<<<< HEAD
   const [payingOnline, setPayingOnline] = useState(false)
   const [verifyingPayment, setVerifyingPayment] = useState(false)
   const [verifiedCheckout, setVerifiedCheckout] = useState(null)
   const [submittedData, setSubmittedData] = useState(null)
-=======
-  const [paymentResult, setPaymentResult] = useState(null)
-  const [paymentError, setPaymentError] = useState('')
-  const [checkingPayment, setCheckingPayment] = useState(false)
-  const [copyMessage, setCopyMessage] = useState('')
->>>>>>> upstream/main
 
   useEffect(() => {
     if (!returnOrderId || !returnToken) return
@@ -371,7 +360,6 @@ export default function PlanInquiry() {
       </header>
 
       <div className="plan-inquiry-container">
-<<<<<<< HEAD
         {verifyingPayment ? (
           <div className="plan-inquiry-success-card">
             <h2>Verifying Payment...</h2>
@@ -424,30 +412,20 @@ export default function PlanInquiry() {
             </div>
           </div>
         ) : submittedData ? (
-=======
-        {paymentResult || paymentError ? (
->>>>>>> upstream/main
           <div className="plan-inquiry-success-card">
-            <div className="plan-inquiry-success-icon">{paymentResult?.credentials ? '✓' : '…'}</div>
-            <h2>{paymentResult?.credentials ? 'Payment Successful — Account Ready' : paymentResult?.provisioningPending ? 'Payment Confirmed — Preparing Your Account' : 'Checking Your Payment'}</h2>
-            <p>{paymentResult?.credentials ? <>Your payment is confirmed. Sign in using the credentials below or check your email at <strong>{paymentResult.email}</strong>.</> : paymentResult?.provisioningPending ? 'Payment is confirmed. Account setup is still processing; check again shortly.' : 'We are waiting for the payment provider to confirm this order.'}</p>
+            <div className="plan-inquiry-success-icon">✓</div>
+            <h2>Subscription Request Received!</h2>
+            <p>
+              Thank you, <strong>{submittedData.fullName}</strong>. Your inquiry for{' '}
+              <strong>{submittedData.pharmacyName}</strong> has been submitted.
+            </p>
             <div className="plan-inquiry-summary-box">
-              <div><span>Order Status</span><strong>{paymentResult?.paymentStatus || paymentResult?.orderStatus || paymentResult?.status || (paymentResult?.credentials ? 'Paid' : 'Pending')}</strong></div>
-              {(paymentResult?.orderId || paymentResult?.order_id || searchParams.get('order_id')) && <div><span>Payment Order</span><strong>{paymentResult?.orderId || paymentResult?.order_id || searchParams.get('order_id')}</strong></div>}
+              <div><span>Contact Email</span><strong>{submittedData.email}</strong></div>
+              {submittedData.planName && <div><span>Selected Plan</span><strong>{submittedData.planName}</strong></div>}
             </div>
-            {paymentResult?.credentials && <div className="plan-inquiry-summary-box" style={{ marginTop: 16 }}>
-              <div><span>Login URL</span><strong>{paymentResult.loginUrl || paymentResult.credentials.loginUrl || `${window.location.origin}/login`}</strong></div>
-              <div><span>Username</span><strong>{paymentResult.credentials.username || paymentResult.credentials.email || paymentResult.credentials.userName || paymentResult.email}</strong></div>
-              {(paymentResult.credentials.temporaryPassword || paymentResult.credentials.password) && <div><span>Temporary Password</span><strong>{paymentResult.credentials.temporaryPassword || paymentResult.credentials.password}</strong></div>}
-              <p style={{ gridColumn: '1 / -1' }}>Save these credentials now and change the temporary password after your first sign in. Credentials are not stored in this browser.</p>
-            </div>}
-            {paymentError && <p role="alert" style={{ color: '#b91c1c', marginTop: 16 }}>{paymentError}</p>}
-            {copyMessage && <p role="status">{copyMessage}</p>}
             <div className="plan-inquiry-success-actions">
-              {paymentResult?.credentials && <Link className="pms-primary" to="/login">Sign In →</Link>}
-              {!paymentResult?.credentials && <button type="button" className="pms-primary" onClick={verifyReturnedPayment} disabled={checkingPayment}>{checkingPayment ? 'Checking…' : 'Check Payment Status'}</button>}
-              {paymentResult?.credentials && <button type="button" className="pms-secondary" onClick={async () => { try { await navigator.clipboard.writeText(`Username: ${paymentResult.credentials.username || paymentResult.credentials.email || paymentResult.email}${paymentResult.credentials.temporaryPassword || paymentResult.credentials.password ? `\nTemporary password: ${paymentResult.credentials.temporaryPassword || paymentResult.credentials.password}` : ''}`); setCopyMessage('Credentials copied.') } catch { setCopyMessage('Clipboard access is unavailable. Copy the credentials above manually.') } }}>Copy Credentials</button>}
-              <Link className="pms-secondary" to="/">Return to Home</Link>
+              <Link className="pms-primary" to="/">← Return to Home</Link>
+              <Link className="pms-secondary" to="/login">Staff Login →</Link>
             </div>
           </div>
         ) : (
@@ -675,7 +653,6 @@ export default function PlanInquiry() {
 
                     <div className="plan-inquiry-field plan-inquiry-field--submit">
                       <label className="plan-inquiry-label-spacer" aria-hidden="true">&nbsp;</label>
-<<<<<<< HEAD
                       <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                         {!isDemoMode && price != null && (
                           <button
@@ -701,19 +678,6 @@ export default function PlanInquiry() {
                             : 'Send Request to Super Admin →'}
                         </button>
                       </div>
-=======
-                      <button
-                        type="submit"
-                        className="plan-inquiry-submit-btn"
-                        disabled={submitting || price == null}
-                      >
-                        {submitting
-                          ? 'Creating Secure Checkout...'
-                          : price == null
-                          ? 'Plan Option Unavailable'
-                          : 'Continue to Secure Payment →'}
-                      </button>
->>>>>>> upstream/main
                     </div>
                   </div>
                 </form>

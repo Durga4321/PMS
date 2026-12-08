@@ -384,11 +384,7 @@ function SuperAdminDashboard() {
                           <small>Pharmacies</small>
                         </div>
                         <span className="sub-rev-kpi-meta">
-<<<<<<< HEAD
                           ● {subscriptionStats.activePlansCount} Active Plans • {subscriptionStats.subscribedPercentage}% Subscribed
-=======
-                          • {subscriptionStats.activePlansCount} Active Plans • 100% Subscribed
->>>>>>> upstream/main
                         </span>
                       </div>
                     </div>

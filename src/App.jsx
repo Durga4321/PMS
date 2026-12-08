@@ -1,53 +1,5 @@
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-
-const ForgotPassword = lazy(() => import('./pages/ForgotPassword'))
-const Login = lazy(() => import('./pages/Login'))
-const PmsLanding = lazy(() => import('./pages/PmsLanding'))
-const PlanInquiry = lazy(() => import('./pages/PlanInquiry'))
-const DemoRequest = lazy(() => import('./pages/DemoRequest'))
-const AcceptInvitation = lazy(() => import('./pages/AcceptInvitation'))
-const ResetPassword = lazy(() => import('./pages/ResetPassword'))
-const VerifyOTP = lazy(() => import('./pages/VerifyOTP'))
-const SuperAdminDashboard = lazy(() => import('./pages/Super Admin/SuperAdminDashboard'))
-const UsersPermissions = lazy(() => import('./pages/Super Admin/UsersPermissions'))
-const Medicines = lazy(() => import('./pages/Super Admin/Medicines'))
-const SystemSettings = lazy(() => import('./pages/Super Admin/SystemSettings'))
-const Reports = lazy(() => import('./pages/Super Admin/Reports'))
-const ActivityLogs = lazy(() => import('./pages/Super Admin/Audit Logs'))
-const Notifications = lazy(() => import('./pages/Super Admin/Notifications'))
-const SubscriptionPlans = lazy(() => import('./pages/Super Admin/SubscriptionPlans'))
-const Admins = lazy(() => import('./pages/Super Admin/Admins'))
-const SuperAdminProfile = lazy(() => import('./pages/Super Admin/SuperAdminProfile'))
-const AdminDashboard = lazy(() => import('./pages/Admin/AdminDashboard'))
-const AdminUsers = lazy(() => import('./pages/Admin/Users'))
-const AdminRolesPermissions = lazy(() => import('./pages/Admin/RolesPermissions'))
-const AdminMedicines = lazy(() => import('./pages/Admin/Medicines'))
-const AdminPharmacies = lazy(() => import('./pages/Admin/Pharmacies'))
-const AdminBranches = lazy(() => import('./pages/Admin/Branches'))
-const AdminStock = lazy(() => import('./pages/Admin/Stock'))
-const AdminPrescriptions = lazy(() => import('./pages/Admin/Prescriptions'))
-const AdminDispensing = lazy(() => import('./pages/Admin/Dispensing'))
-const AdminExpiryAlerts = lazy(() => import('./pages/Admin/ExpiryAlerts'))
-const AdminReports = lazy(() => import('./pages/Admin/Reports'))
-const AdminSettings = lazy(() => import('./pages/Admin/Settings'))
-const AdminSuppliers = lazy(() => import('./pages/Admin/Suppliers'))
-const AdminPurchaseOrders = lazy(() => import('./pages/Admin/PurchaseOrders'))
-const AdminStockTransfers = lazy(() => import('./pages/Admin/StockTransfers'))
-const AdminNotifications = lazy(() => import('./pages/Admin/Notifications'))
-const PharmacistDashboard = lazy(() => import('./pages/Pharmacist/Dashboard'))
-const PharmacistPrescriptions = lazy(() => import('./pages/Pharmacist/Prescriptions'))
-const PharmacistPending = lazy(() => import('./pages/Pharmacist/Pending'))
-const PharmacistDispensing = lazy(() => import('./pages/Pharmacist/Dispensing'))
-const DispensingHistory = lazy(() => import('./pages/Pharmacist/Dispensing').then((module) => ({ default: module.DispensingHistory })))
-const PharmacistMedicines = lazy(() => import('./pages/Pharmacist/Medicines'))
-const PharmacistBills = lazy(() => import('./pages/Pharmacist/Bills'))
-const PharmacistPayments = lazy(() => import('./pages/Pharmacist/Payments'))
-const PharmacistReturns = lazy(() => import('./pages/Pharmacist/Returns'))
-const PharmacistNotifications = lazy(() => import('./pages/Pharmacist/Notifications'))
-import { Suspense, lazy } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import Login from './pages/Login'
 import ToastProvider from './components/ToastProvider'
 import FormValidationGuard from './components/FormValidationGuard'
 import ErrorBoundary from './components/ErrorBoundary'
@@ -99,8 +51,10 @@ function lazyWithRetry(importer) {
   })
 }
 
+const Login = lazyWithRetry(() => import('./pages/Login'))
 const PmsLanding = lazyWithRetry(() => import('./pages/PmsLanding'))
 const PlanInquiry = lazyWithRetry(() => import('./pages/PlanInquiry'))
+const DemoRequest = lazyWithRetry(() => import('./pages/DemoRequest'))
 const AcceptInvitation = lazyWithRetry(() => import('./pages/AcceptInvitation'))
 const ForgotPassword = lazyWithRetry(() => import('./pages/ForgotPassword'))
 const ResetPassword = lazyWithRetry(() => import('./pages/ResetPassword'))
@@ -173,8 +127,6 @@ function App() {
       <ToastProvider>
         <FormValidationGuard />
         <BrowserRouter>
-          <Suspense fallback={<div role="status" style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: '#475569', background: '#f8fafc', fontWeight: 600 }}>Loading page...</div>}>
-          <Routes>
           <Suspense fallback={<RouteLoadingFallback />}>
             <Routes>
             <Route path="/" element={<PmsLanding />} />
@@ -256,7 +208,6 @@ function App() {
             <Route path="/verify-otp" element={<VerifyOTP />} />
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="*" element={<Navigate to="/login" replace />} />
-          </Routes>
             </Routes>
           </Suspense>
         </BrowserRouter>
