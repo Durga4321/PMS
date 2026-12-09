@@ -213,125 +213,116 @@ function UserProfileMenu({ roleType = 'pharmacy-admin' }) {
 
 
       {open ? (
-  <div
-    className="user-profile-dropdown hc-pms-profile-dropdown"
-    role="menu"
-    aria-label="User Profile Menu"
-  >
-    {/* Profile Header - UI only */}
-    <button
-      type="button"
-      className="hc-profile-header"
-      onClick={() => goTo(profile.profilePath)}
-      title="View Profile"
-    >
-      <span className="hc-profile-avatar-box">
-        <span className="hc-profile-avatar-circle">
-          {initials(profile.name || profile.roleLabel || 'User')}
-        </span>
-      </span>
+        <div
+          className="user-profile-dropdown hc-pms-profile-dropdown"
+          role="menu"
+          aria-label="User Profile Menu"
+        >
+          <button
+            type="button"
+            className="hc-profile-header"
+            onClick={() => goTo(profile.profilePath)}
+            title="View Profile"
+          >
+            <span className="hc-profile-avatar-box">
+              <span className="hc-profile-avatar-circle">
+                {initials(profile.name || profile.roleLabel || 'User')}
+              </span>
+              <span className="hc-profile-online-dot" aria-hidden="true" />
+            </span>
 
-      <span className="hc-profile-info">
-        <strong className="hc-profile-name">
-          {profile.name}
-        </strong>
+            <span className="hc-profile-info">
+              <strong className="hc-profile-name">
+                {profile.name}
+              </strong>
 
-        {profile.email ? (
-          <span className="hc-profile-email">
-            {profile.email}
-          </span>
-        ) : null}
+              {profile.email ? (
+                <span className="hc-profile-email">
+                  {profile.email}
+                </span>
+              ) : null}
 
-        <span className="hc-profile-badge">
-          {profile.roleLabel}
-        </span>
-      </span>
-    </button>
+              <span className="hc-profile-meta">
+                <span className="hc-profile-badge">
+                  {profile.roleLabel}
+                </span>
+                <span className="hc-profile-status">
+                  <span className="hc-profile-status-dot" aria-hidden="true" />
+                  Online
+                </span>
+              </span>
+            </span>
+          </button>
 
-    {/* CMS-style menu items */}
-    <div className="hc-dropdown-list">
+          <div className="hc-dropdown-list">
+            <button
+              type="button"
+              role="menuitem"
+              className="hc-dropdown-item hc-dropdown-item--profile"
+              onClick={() => goTo(profile.profilePath)}
+            >
+              <span className="hc-hero-circle-badge">
+                <MenuIcon name="user" size={16} />
+              </span>
 
-      {/* My Profile */}
-      <button
-        type="button"
-        role="menuitem"
-        className="hc-dropdown-item hc-dropdown-item--pink"
-        onClick={() => goTo(profile.profilePath)}
-      >
-        <span className="hc-hero-circle-badge">
-          <MenuIcon name="user" size={15} />
-        </span>
+              <span className="hc-dropdown-item-content">
+                <span className="hc-dropdown-item-title">
+                  My Profile
+                </span>
+                <span className="hc-dropdown-item-subtitle">
+                  View and edit your profile
+                </span>
+              </span>
 
-        <span className="hc-dropdown-item-content">
-          <span className="hc-dropdown-item-title">
-            My Profile
-          </span>
+              <MenuIcon name="chevronRight" size={16} className="hc-dropdown-chevron" />
+            </button>
 
-          <span className="hc-dropdown-item-subtitle">
-            View and edit your profile
-          </span>
-        </span>
+            <button
+              type="button"
+              role="menuitem"
+              className="hc-dropdown-item hc-dropdown-item--security"
+              onClick={() => goTo(profile.passwordPath)}
+            >
+              <span className="hc-hero-circle-badge">
+                <MenuIcon name="key" size={16} />
+              </span>
 
-        <span className="hc-pill-tag hc-pill-tag--pink">
-          ONLINE
-        </span>
-      </button>
+              <span className="hc-dropdown-item-content">
+                <span className="hc-dropdown-item-title">
+                  Change Password
+                </span>
+                <span className="hc-dropdown-item-subtitle">
+                  Update your password
+                </span>
+              </span>
 
-      {/* Change Password */}
-      <button
-        type="button"
-        role="menuitem"
-        className="hc-dropdown-item hc-dropdown-item--orange"
-        onClick={() => goTo(profile.passwordPath)}
-      >
-        <span className="hc-hero-circle-badge">
-          <MenuIcon name="key" size={15} />
-        </span>
+              <MenuIcon name="chevronRight" size={16} className="hc-dropdown-chevron" />
+            </button>
 
-        <span className="hc-dropdown-item-content">
-          <span className="hc-dropdown-item-title">
-            Change Password
-          </span>
+            <div className="hc-dropdown-divider" role="separator" />
 
-          <span className="hc-dropdown-item-subtitle">
-            Update your password
-          </span>
-        </span>
+            <button
+              type="button"
+              role="menuitem"
+              className="hc-dropdown-item hc-dropdown-item--danger"
+              onClick={logout}
+            >
+              <span className="hc-hero-circle-badge">
+                <MenuIcon name="logout" size={16} />
+              </span>
 
-        <span className="hc-pill-tag hc-pill-tag--white">
-          SECURITY
-        </span>
-      </button>
-
-      {/* Logout */}
-      <button
-        type="button"
-        role="menuitem"
-        className="hc-dropdown-item hc-dropdown-item--danger"
-        onClick={logout}
-      >
-        <span className="hc-hero-circle-badge">
-          <MenuIcon name="logout" size={15} />
-        </span>
-
-        <span className="hc-dropdown-item-content">
-          <span className="hc-dropdown-item-title">
-            Logout
-          </span>
-
-          <span className="hc-dropdown-item-subtitle">
-            Sign out from your account
-          </span>
-        </span>
-
-        <span className="hc-pill-tag hc-pill-tag--white">
-          EXIT
-        </span>
-      </button>
-
-    </div>
-  </div>
-) : null}
+              <span className="hc-dropdown-item-content">
+                <span className="hc-dropdown-item-title">
+                  Logout
+                </span>
+                <span className="hc-dropdown-item-subtitle">
+                  Sign out from your account
+                </span>
+              </span>
+            </button>
+          </div>
+        </div>
+      ) : null}
 
     </div>
   )
