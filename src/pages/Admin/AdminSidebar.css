@@ -281,7 +281,19 @@
 .branch-admin-sidebar { font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 14px; line-height: 1.4; }
 .branch-admin-sidebar .branch-admin-brand { flex: 0 0 auto; min-height: 52px; padding: 0 4px 10px; border-bottom-color: var(--pms-border); }
 .branch-admin-sidebar .branch-admin-brand-copy small { line-height: 1.4; }
-.branch-admin-sidebar .branch-admin-nav { min-height: 0; }
+.branch-admin-sidebar .branch-admin-nav {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--pms-accent, #64748b) 45%, transparent) transparent;
+}
+.branch-admin-sidebar .branch-admin-nav::-webkit-scrollbar { display: block; width: 6px; }
+.branch-admin-sidebar .branch-admin-nav::-webkit-scrollbar-track { background: transparent; }
+.branch-admin-sidebar .branch-admin-nav::-webkit-scrollbar-thumb { border-radius: 999px; background: color-mix(in srgb, var(--pms-accent, #64748b) 45%, transparent); }
 .branch-admin-sidebar .branch-admin-nav-link { height: 44px; flex: 0 0 44px; transition: background-color .16s ease, color .16s ease, box-shadow .16s ease; }
 .branch-admin-sidebar .branch-admin-nav-link:hover .nav-icon-badge { transform: none; }
 [data-pms-theme] .branch-admin-sidebar .branch-admin-nav-link .nav-icon-badge { background: transparent !important; color: var(--pms-accent-strong) !important; }

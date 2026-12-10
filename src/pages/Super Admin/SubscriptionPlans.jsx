@@ -123,11 +123,13 @@ export default function SubscriptionPlans() {
   const maxSavings = validSavings.length > 0 ? Math.max(...validSavings) : 0
 
   const pendingRequestsCount = requests.filter((r) => r.status === 'pending').length
+  const paidRequestsCount = requests.filter((r) => r.status === 'paid').length
 
   const filteredRequests = requests.filter((r) => {
     if (requestsFilter === 'pending') return r.status === 'pending'
     if (requestsFilter === 'approved') return r.status === 'approved' || r.status === 'invited'
     if (requestsFilter === 'rejected') return r.status === 'rejected'
+    if (requestsFilter === 'paid') return r.status === 'paid'
     return true
   })
 
@@ -676,7 +678,7 @@ export default function SubscriptionPlans() {
               {/* Filter pills & refresh */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', margin: '16px 0' }}>
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  {['all', 'pending', 'approved', 'rejected'].map((f) => (
+                  {['all', 'pending', 'paid', 'approved', 'rejected'].map((f) => (
                     <button
                       key={f}
                       type="button"
@@ -684,7 +686,7 @@ export default function SubscriptionPlans() {
                       style={{ padding: '6px 14px', fontSize: '12px', textTransform: 'capitalize' }}
                       onClick={() => setRequestsFilter(f)}
                     >
-                      {f} {f === 'pending' && pendingRequestsCount > 0 && `(${pendingRequestsCount})`}
+                      {f} {f === 'pending' && pendingRequestsCount > 0 && `(${pendingRequestsCount})`}{f === 'paid' && paidRequestsCount > 0 && `(${paidRequestsCount})`}
                     </button>
                   ))}
                 </div>
@@ -736,6 +738,7 @@ export default function SubscriptionPlans() {
                         <th>Rate</th>
                         <th>Status</th>
                         <th>Submission Date</th>
+                        <th>Payment Date / Reference</th>
                         <th>Actions</th>
                       </tr>
                     </thead>
@@ -767,6 +770,14 @@ export default function SubscriptionPlans() {
                               month: 'short',
                               year: 'numeric',
                             })}
+                          </td>
+                          <td style={{ fontSize: '12px', color: '#64748b', whiteSpace: 'nowrap' }}>
+                            {req.paidAt ? (
+                              <>
+                                <div>{new Date(req.paidAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</div>
+                                {req.paymentReference && <small>{req.paymentReference}</small>}
+                              </>
+                            ) : '—'}
                           </td>
                           <td>
                             <div className="sub-req-actions">

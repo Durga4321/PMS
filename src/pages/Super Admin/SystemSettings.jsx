@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { getSuperAdminSettings, updateSuperAdminSettings } from '../../config/api'
+import {
+  getSuperAdminSettings,
+  updateSuperAdminSettings,
+  getPlatformPaymentSettings,
+  updatePlatformPaymentSettings,
+  verifyPlatformPaymentSettings,
+} from '../../config/api'
 import { useToast } from '../../components/ToastProvider'
 import { DefaultPmsLogoIcon } from '../../components/PmsBrandLogo'
 import {
@@ -87,7 +93,11 @@ function SystemSettings() {
   const [error, setError] = useState('')
   const [feedback, setFeedback] = useState('')
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [showSecretKey, setShowSecretKey] = useState(false)
+  const [showPlatformSecret, setShowPlatformSecret] = useState(false)
+  const [platformPayment, setPlatformPayment] = useState({ environment: 'Test', cashfreeAppId: '', cashfreeSecretKey: '' })
+  const [platformCredentialsConfigured, setPlatformCredentialsConfigured] = useState(false)
+  const [platformPaymentLoading, setPlatformPaymentLoading] = useState(false)
+  const [platformPaymentVerifying, setPlatformPaymentVerifying] = useState(false)
   const [showSmtpPassword, setShowSmtpPassword] = useState(false)
   const [showSmsApiKey, setShowSmsApiKey] = useState(false)
   const [savedLogo, setSavedLogo] = useState(null)
@@ -128,6 +138,29 @@ function SystemSettings() {
       }
     }
   }, [])
+
+  useEffect(() => {
+    if (tab !== 'payment') return undefined
+    let active = true
+    setPlatformPaymentLoading(true)
+    setError('')
+    getPlatformPaymentSettings()
+      .then((response) => {
+        if (!active) return
+        const profile = unwrap(response)
+        setPlatformPayment({
+          environment: profile.environment === 'Live' ? 'Live' : 'Test',
+          cashfreeAppId: profile.cashfreeAppId || '',
+          cashfreeSecretKey: '',
+        })
+        setPlatformCredentialsConfigured(Boolean(profile.credentialsConfigured))
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError?.message || 'Could not load the platform Cashfree configuration.')
+      })
+      .finally(() => { if (active) setPlatformPaymentLoading(false) })
+    return () => { active = false }
+  }, [tab])
 
   useEffect(() => {
     let active = true
@@ -189,6 +222,30 @@ function SystemSettings() {
 
   async function saveSettings(event) {
     event.preventDefault()
+    if (tab === 'payment') {
+      setSaving(true)
+      setError('')
+      setFeedback('')
+      try {
+        const response = await updatePlatformPaymentSettings({
+          environment: platformPayment.environment,
+          cashfreeAppId: platformPayment.cashfreeAppId.trim(),
+          cashfreeSecretKey: platformPayment.cashfreeSecretKey.trim() || null,
+        })
+        const profile = unwrap(response)
+        setPlatformCredentialsConfigured(Boolean(profile.credentialsConfigured))
+        setPlatformPayment((current) => ({ ...current, cashfreeSecretKey: '' }))
+        setFeedback('Platform Cashfree settings saved securely.')
+        showToast('Platform Cashfree settings saved.', 'success')
+      } catch (requestError) {
+        const message = requestError?.message || 'Could not save platform Cashfree settings.'
+        setError(message)
+        showToast(message, 'error')
+      } finally {
+        setSaving(false)
+      }
+      return
+    }
     setSaving(true)
     setError('')
     setFeedback('')
@@ -231,6 +288,23 @@ function SystemSettings() {
       showToast(msg, 'success')
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function verifyPlatformGateway() {
+    setPlatformPaymentVerifying(true)
+    setError('')
+    setFeedback('')
+    try {
+      await verifyPlatformPaymentSettings()
+      setFeedback('Cashfree credentials verified successfully.')
+      showToast('Cashfree credentials verified.', 'success')
+    } catch (requestError) {
+      const message = requestError?.message || 'Cashfree credential verification failed.'
+      setError(message)
+      showToast(message, 'error')
+    } finally {
+      setPlatformPaymentVerifying(false)
     }
   }
 
@@ -461,7 +535,6 @@ function SystemSettings() {
   const field = (label, key, type = 'text', placeholder = '') => <label className="settings-field"><span className="settings-field-label">{label}</span><span className="settings-control"><SettingsIcon name={key} /><input type={type} value={settings[key] || ''} onChange={(event) => update(key, event.target.value)} placeholder={placeholder} /></span></label>
   const selectField = (label, key, options) => <label className="settings-field"><span className="settings-field-label">{label}</span><span className="settings-control"><SettingsIcon name={key} /><select value={settings[key] || options[0]} onChange={(event) => update(key, event.target.value)}>{options.map((option) => <option key={option}>{option}</option>)}</select></span></label>
   const passwordField = (label, key, placeholder, visible, setVisible) => <div className="settings-field"><label className="settings-field-label" htmlFor={`settings-${key}`}>{label}</label><span className="settings-control"><SettingsIcon name={key} /><input id={`settings-${key}`} type={visible ? 'text' : 'password'} value={settings[key] || ''} onChange={(event) => update(key, event.target.value)} placeholder={placeholder} /><button className="settings-password-toggle" type="button" onClick={() => setVisible((current) => !current)} aria-label={visible ? `Hide ${label}` : `Show ${label}`} aria-pressed={visible}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">{visible ? <><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></> : <><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8" /><path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a15.8 15.8 0 0 1-3.1 3.8M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7a10 10 0 0 0 3.1-.5" /></>}</svg></button></span></div>
-  const secretKeyField = <div className="settings-field"><label className="settings-field-label" htmlFor="settings-secret-key">Secret Key</label><span className="settings-control"><SettingsIcon name="secretKey" /><input id="settings-secret-key" type={showSecretKey ? 'text' : 'password'} value={settings.secretKey || ''} onChange={(event) => update('secretKey', event.target.value)} placeholder="Secret key" /><button className="settings-password-toggle" type="button" onClick={() => setShowSecretKey((visible) => !visible)} aria-label={showSecretKey ? 'Hide Secret Key' : 'Show Secret Key'} aria-pressed={showSecretKey}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">{showSecretKey ? <><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></> : <><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8" /><path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a15.8 15.8 0 0 1-3.1 3.8M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7a10 10 0 0 0 3.1-.5" /></>}</svg></button></span></div>
   const notesField = <label className="settings-field settings-wide settings-notes"><span className="settings-section-heading"><SettingsIcon name="notes" /><span><strong>Configuration Notes</strong></span></span><textarea value={settings.configurationNotes || ''} onChange={(event) => update('configurationNotes', event.target.value)} placeholder="Add notes about this configuration..." /></label>
 
   return (
@@ -478,8 +551,36 @@ function SystemSettings() {
             {tab === 'general' ? <div className="settings-form-grid">{field('App Name', 'appName', 'text', 'Enter application name')}{selectField('Timezone', 'timezone', ['Asia/Kolkata', 'UTC', 'America/New_York', 'Europe/London'])}{selectField('Currency', 'currency', ['INR', 'USD', 'EUR', 'GBP'])}{selectField('Status', 'status', ['Enabled', 'Disabled'])}{applicationLogoSection}{notesField}</div> : null}
             {tab === 'email' ? <div className="settings-form-grid">{field('Sender Name', 'senderName', 'text', 'Pharmacy System')}{field('From Email', 'senderEmail', 'email', 'notifications@example.com')}{field('SMTP Host', 'smtpHost', 'text', 'smtp.example.com')}{field('SMTP Port', 'smtpPort', 'number', '587')}{field('SMTP Username', 'smtpUsername', 'text', 'SMTP username')}{passwordField('SMTP Password', 'smtpPassword', 'SMTP password', showSmtpPassword, setShowSmtpPassword)}{selectField('Status', 'status', ['Enabled', 'Disabled'])}{notesField}</div> : null}
             {tab === 'sms' ? <div className="settings-form-grid">{field('Configuration Name', 'smsConfigurationName', 'text', 'SMS configuration')}{field('Provider', 'smsProvider', 'text', 'Provider name')}{field('Sender ID', 'smsSenderId', 'text', 'Sender ID')}{passwordField('API Key', 'smsApiKey', 'Enter API key', showSmsApiKey, setShowSmsApiKey)}{field('API Secret', 'smsApiSecret', 'password', 'Enter API secret')}{selectField('Status', 'status', ['Enabled', 'Disabled'])}{notesField}</div> : null}
-            {tab === 'payment' ? <div className="settings-form-grid">{field('Configuration Name', 'paymentConfigurationName', 'text', 'Payment configuration')}{field('Gateway Provider', 'paymentGateway', 'text', 'Gateway provider')}{field('Merchant ID', 'merchantId', 'text', 'Merchant ID')}{field('Public Key', 'publicKey', 'text', 'Public key')}{secretKeyField}{selectField('Mode', 'paymentMode', ['Test', 'Live'])}{selectField('Status', 'status', ['Enabled', 'Disabled'])}{notesField}</div> : null}
-            {tab !== 'language' ? <div className="settings-actions">{feedback ? <span className="settings-feedback">{feedback}</span> : null}<button type="submit" disabled={saving}><SettingsIcon name="save" />{saving ? 'Saving...' : 'Save Config'}</button></div> : null}
+             {tab === 'payment' ? (
+               <div className="settings-form-grid platform-cashfree-settings">
+                 {platformPaymentLoading ? <div className="settings-state settings-wide">Loading platform Cashfree profile...</div> : <>
+                   <div className="settings-wide platform-cashfree-status" role="status">
+                     <strong>Cashfree platform account</strong>
+                     <span>{platformCredentialsConfigured ? 'Credentials are configured. The secret stays encrypted and is never returned to this screen.' : 'No Cashfree credentials are configured yet.'}</span>
+                   </div>
+                   <label className="settings-field">
+                     <span className="settings-field-label">Environment</span>
+                     <span className="settings-control"><SettingsIcon name="paymentMode" /><select value={platformPayment.environment} onChange={(event) => setPlatformPayment((current) => ({ ...current, environment: event.target.value }))}><option value="Test">Test / Sandbox</option><option value="Live">Live / Production</option></select></span>
+                   </label>
+                   <label className="settings-field">
+                     <span className="settings-field-label">Cashfree App ID</span>
+                     <span className="settings-control"><SettingsIcon name="merchantId" /><input autoComplete="off" value={platformPayment.cashfreeAppId} onChange={(event) => setPlatformPayment((current) => ({ ...current, cashfreeAppId: event.target.value }))} placeholder="Enter Cashfree App ID" /></span>
+                   </label>
+                   <div className="settings-field settings-wide">
+                     <label className="settings-field-label" htmlFor="platform-cashfree-secret">Cashfree Secret Key</label>
+                     <span className="settings-control"><SettingsIcon name="secretKey" /><input id="platform-cashfree-secret" type={showPlatformSecret ? 'text' : 'password'} autoComplete="new-password" value={platformPayment.cashfreeSecretKey} onChange={(event) => setPlatformPayment((current) => ({ ...current, cashfreeSecretKey: event.target.value }))} placeholder={platformCredentialsConfigured ? 'Leave blank to keep the saved key' : 'Enter Cashfree Secret Key'} /><button className="settings-password-toggle" type="button" onClick={() => setShowPlatformSecret((visible) => !visible)} aria-label={showPlatformSecret ? 'Hide Cashfree secret key' : 'Show Cashfree secret key'}>{showPlatformSecret ? 'Hide' : 'Show'}</button></span>
+                     <small className="platform-cashfree-help">The secret is sent only to the protected Super Admin API and is not stored in browser settings.</small>
+                   </div>
+                   <div className="settings-wide platform-cashfree-footer">
+                     <span>Verify the merchant credentials before switching to Live payments.</span>
+                     <button className="settings-verify-button" type="button" onClick={verifyPlatformGateway} disabled={platformPaymentVerifying || saving || !platformCredentialsConfigured}>
+                       {platformPaymentVerifying ? 'Verifying...' : 'Verify Cashfree Credentials'}
+                     </button>
+                   </div>
+                 </>}
+               </div>
+             ) : null}
+             {tab !== 'language' ? <div className="settings-actions">{feedback ? <span className="settings-feedback">{feedback}</span> : null}<button type="submit" disabled={saving || (tab === 'payment' && (platformPaymentLoading || !platformPayment.cashfreeAppId.trim()))}><SettingsIcon name="save" />{saving ? 'Saving...' : tab === 'payment' ? 'Save Cashfree Settings' : 'Save Config'}</button></div> : null}
           </>}
         </form>
       </main>

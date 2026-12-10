@@ -532,6 +532,24 @@
   grid-column: 1 / -1;
 }
 
+.platform-cashfree-status {
+  display: grid;
+  gap: 5px;
+  padding: 14px 16px;
+  border: 1px solid var(--pms-border, #ccefe0);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--pms-accent, #16a36c) 7%, #fff);
+  color: var(--pms-text, #183b2d);
+}
+.platform-cashfree-status strong { font-size: 14px; }
+.platform-cashfree-status span,
+.platform-cashfree-help,
+.platform-cashfree-footer > span { color: var(--pms-muted, #64748b); font-size: 12px; font-weight: 500; line-height: 1.45; }
+.settings-field .platform-cashfree-help { margin-top: -2px; }
+.platform-cashfree-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.settings-verify-button { min-height: 38px; padding: 0 14px; border: 1px solid var(--pms-border, #b6dfce); border-radius: 8px; background: var(--pms-surface, #fff); color: var(--pms-accent-strong, #087a4d); font-size: 12px; font-weight: 750; cursor: pointer; }
+.settings-verify-button:disabled { cursor: not-allowed; opacity: .55; }
+
 .settings-actions {
   display: flex;
   align-items: center;

@@ -152,8 +152,9 @@ export function normalizeSubscriptionRequest(raw = {}, index = 0) {
   const phone = String(raw.phone ?? raw.phoneNumber ?? raw.contactNumber ?? raw.Phone ?? raw.PhoneNumber ?? '').trim()
   const planId = String(raw.planId ?? raw.PlanId ?? 'starter')
   const planName = String(raw.planName ?? raw.PlanName ?? 'Starter Pharmacy')
-  const billingCycle = String(raw.billingCycle ?? raw.BillingCycle ?? 'monthly').toLowerCase()
-  const price = Number(raw.price ?? raw.Price ?? 0)
+  const billingCycle = String(raw.billingCycle ?? raw.BillingCycle ?? ((raw.billingIntervalMonths ?? raw.BillingIntervalMonths) === 12 ? 'annual' : 'monthly')).toLowerCase()
+  const quotedAmountPaise = Number(raw.quotedAmountPaise ?? raw.QuotedAmountPaise ?? 0)
+  const price = Number(raw.price ?? raw.Price ?? (quotedAmountPaise / 100))
   const city = String(raw.city ?? raw.City ?? raw.location ?? '').trim()
   const branchCount = Number(raw.branchCount ?? raw.BranchCount ?? 1)
   const status = String(raw.status ?? raw.Status ?? raw.requestStatus ?? 'pending').toLowerCase()
@@ -161,6 +162,8 @@ export function normalizeSubscriptionRequest(raw = {}, index = 0) {
   const createdAt = raw.createdAt ?? raw.CreatedDate ?? raw.createdDate ?? raw.created_at ?? new Date().toISOString()
   const rejectionReason = String(raw.rejectionReason ?? raw.reason ?? raw.RejectionReason ?? '').trim()
   const invitationSentAt = raw.invitationSentAt ?? raw.invitationEmailedAt ?? raw.InvitationSentAt ?? null
+  const paidAt = raw.paidAt ?? raw.PaidAt ?? null
+  const paymentReference = String(raw.paymentReference ?? raw.PaymentReference ?? raw.cashfreePaymentLinkId ?? raw.CashfreePaymentLinkId ?? '').trim()
 
   return {
     id,
@@ -179,6 +182,10 @@ export function normalizeSubscriptionRequest(raw = {}, index = 0) {
     createdAt,
     rejectionReason,
     invitationSentAt,
+    paidAt,
+    paymentReference,
+    pharmacyId: raw.pharmacyId ?? raw.PharmacyId ?? null,
+    adminId: raw.adminId ?? raw.AdminId ?? null,
   }
 }
 
