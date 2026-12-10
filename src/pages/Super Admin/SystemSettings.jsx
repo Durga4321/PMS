@@ -1,6 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { getSuperAdminSettings, updateSuperAdminSettings } from '../../config/api'
 import { useToast } from '../../components/ToastProvider'
+import { DefaultPmsLogoIcon } from '../../components/PmsBrandLogo'
+import {
+  analyzeImageContentBounds,
+  computeLogoLayout,
+  loadAppLogo,
+  removeAppLogo,
+  saveAppLogo,
+  validateAndPrepareLogoFile,
+} from '../../services/appLogoStorage'
 import { LANGUAGES, setLanguage, useLanguage } from '../../i18n/language'
 import SuperAdminSidebar from './SuperAdminSidebar'
 import SuperAdminTopbar from './SuperAdminTopbar'
@@ -62,6 +71,7 @@ function SettingsIcon({ name }) {
     currency: <><circle cx="12" cy="12" r="8" /><path d="M15 9c-.5-.7-1.4-1-2.5-1-1.4 0-2.5.8-2.5 2s1 1.7 2.5 2c1.5.3 2.5 1 2.5 2s-1.1 2-2.5 2c-1.1 0-2-.3-2.5-1M12 6v12" /></>,
     status: <><circle cx="12" cy="12" r="8" /><path d="m8.5 12 2.2 2.2 4.8-5" /></>,
     notes: <><path d="M5 4h14v16H5z" /><path d="M8 8h8M8 12h8M8 16h5" /></>,
+    logo: <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="m21 15-4.5-4.5L7 20" /></>,
     save: <><path d="M5 4h12l2 2v14H5z" /><path d="M8 4v6h8V4M8 20v-6h8v6" /></>,
   }
   return <span className={`settings-icon settings-icon-${name}`} aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">{paths[name] || paths.general}</svg></span>
@@ -80,6 +90,44 @@ function SystemSettings() {
   const [showSecretKey, setShowSecretKey] = useState(false)
   const [showSmtpPassword, setShowSmtpPassword] = useState(false)
   const [showSmsApiKey, setShowSmsApiKey] = useState(false)
+  const [savedLogo, setSavedLogo] = useState(null)
+  const [pendingLogo, setPendingLogo] = useState(null)
+  const [previewMetricsState, setPreviewMetricsState] = useState({ url: '', data: null })
+  const [logoError, setLogoError] = useState('')
+  const [logoBusy, setLogoBusy] = useState(false)
+  const logoInputRef = useRef(null)
+  const logoUrlsRef = useRef({ saved: '', pending: '' })
+
+  useEffect(() => {
+    let active = true
+    const logoUrls = logoUrlsRef.current
+    async function initLogo() {
+      const stored = await loadAppLogo()
+      if (!active || !stored?.blob) return
+      const url = URL.createObjectURL(stored.blob)
+      logoUrls.saved = url
+      setSavedLogo({
+        fileName: stored.fileName || 'custom-logo',
+        mimeType: stored.mimeType || '',
+        size: stored.size || stored.blob.size || 0,
+        width: stored.width || 0,
+        height: stored.height || 0,
+        url,
+      })
+    }
+    initLogo()
+    return () => {
+      active = false
+      if (logoUrls.saved) {
+        URL.revokeObjectURL(logoUrls.saved)
+        logoUrls.saved = ''
+      }
+      if (logoUrls.pending) {
+        URL.revokeObjectURL(logoUrls.pending)
+        logoUrls.pending = ''
+      }
+    }
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -102,11 +150,11 @@ function SystemSettings() {
               if (merged.appName) {
                 localStorage.setItem('pms_app_name', merged.appName)
               }
-            } catch {}
+            } catch { /* ignore storage errors */ }
             return merged
           })
         }
-      } catch (requestError) {
+      } catch {
         if (active) {
           // If backend fails, fallback to local settings
           const local = getStoredLocalSettings()
@@ -127,7 +175,7 @@ function SystemSettings() {
         try {
           localStorage.setItem('pms_app_name', value)
           sessionStorage.setItem('pms_app_name', value)
-        } catch {}
+        } catch { /* ignore storage errors */ }
         // Broadcast live change so sidebar updates instantly while typing or editing
         window.dispatchEvent(new CustomEvent('pms:appname-changed', { detail: value }))
         if (value) {
@@ -154,10 +202,20 @@ function SystemSettings() {
         sessionStorage.setItem('pms_app_name', settings.appName)
         document.title = `${settings.appName} - Admin Console`
       }
-    } catch {}
+    } catch { /* ignore storage errors */ }
 
     window.dispatchEvent(new CustomEvent('pms:settings-updated', { detail: settings }))
     window.dispatchEvent(new CustomEvent('pms:appname-changed', { detail: settings.appName || '' }))
+
+    if (pendingLogo) {
+      try {
+        await commitPendingLogo(pendingLogo, { silent: true })
+      } catch (logoFailure) {
+        const msg = logoFailure?.message || 'Unable to save the selected application logo.'
+        setLogoError(msg)
+        showToast(msg, 'error')
+      }
+    }
 
     // 2. Persist to backend API
     try {
@@ -176,6 +234,230 @@ function SystemSettings() {
     }
   }
 
+  function formatFileSize(bytes) {
+    if (!bytes || bytes <= 0) return ''
+    if (bytes < 1024) return `${bytes} B`
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+  }
+
+  async function handleLogoSelect(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+
+    setLogoError('')
+    setFeedback('')
+    setLogoBusy(true)
+    try {
+      const prepared = await validateAndPrepareLogoFile(file)
+      const previewUrl = URL.createObjectURL(prepared.blob)
+      if (logoUrlsRef.current.pending) {
+        URL.revokeObjectURL(logoUrlsRef.current.pending)
+      }
+      logoUrlsRef.current.pending = previewUrl
+      setPendingLogo({ ...prepared, url: previewUrl })
+    } catch (validationErr) {
+      const message = validationErr?.message || 'Unable to load selected logo.'
+      setLogoError(message)
+      showToast(message, 'error')
+    } finally {
+      setLogoBusy(false)
+    }
+  }
+
+  async function commitPendingLogo(target = pendingLogo, { silent = false } = {}) {
+    if (!target?.blob) return
+    const savedRecord = await saveAppLogo(target)
+    const nextSavedUrl = URL.createObjectURL(savedRecord.blob)
+    if (logoUrlsRef.current.saved) {
+      URL.revokeObjectURL(logoUrlsRef.current.saved)
+    }
+    if (logoUrlsRef.current.pending) {
+      URL.revokeObjectURL(logoUrlsRef.current.pending)
+      logoUrlsRef.current.pending = ''
+    }
+    logoUrlsRef.current.saved = nextSavedUrl
+    setSavedLogo({
+      fileName: savedRecord.fileName,
+      mimeType: savedRecord.mimeType,
+      size: savedRecord.size,
+      width: savedRecord.width || 0,
+      height: savedRecord.height || 0,
+      url: nextSavedUrl,
+    })
+    setPendingLogo(null)
+    setLogoError('')
+    if (!silent) {
+      const msg = 'Application logo saved and updated in sidebar.'
+      setFeedback(msg)
+      showToast(msg, 'success')
+    }
+  }
+
+  async function handleSaveLogo() {
+    if (!pendingLogo || logoBusy) return
+    setLogoBusy(true)
+    setLogoError('')
+    try {
+      await commitPendingLogo(pendingLogo)
+    } catch (saveErr) {
+      const msg = saveErr?.message || 'Unable to save application logo.'
+      setLogoError(msg)
+      showToast(msg, 'error')
+    } finally {
+      setLogoBusy(false)
+    }
+  }
+
+  async function handleRemoveLogo() {
+    if (logoBusy) return
+    setLogoBusy(true)
+    setLogoError('')
+    setFeedback('')
+    try {
+      await removeAppLogo()
+      if (logoUrlsRef.current.saved) {
+        URL.revokeObjectURL(logoUrlsRef.current.saved)
+        logoUrlsRef.current.saved = ''
+      }
+      if (logoUrlsRef.current.pending) {
+        URL.revokeObjectURL(logoUrlsRef.current.pending)
+        logoUrlsRef.current.pending = ''
+      }
+      setSavedLogo(null)
+      setPendingLogo(null)
+      const msg = 'Custom logo removed. Default PMS logo restored.'
+      setFeedback(msg)
+      showToast(msg, 'success')
+    } catch (removeErr) {
+      const msg = removeErr?.message || 'Unable to remove application logo.'
+      setLogoError(msg)
+      showToast(msg, 'error')
+    } finally {
+      setLogoBusy(false)
+    }
+  }
+
+  const activeLogoPreview = pendingLogo || savedLogo
+  const hasCustomLogo = Boolean(activeLogoPreview?.url)
+  const activePreviewMetrics =
+    activeLogoPreview &&
+    previewMetricsState.url === activeLogoPreview.url &&
+    previewMetricsState.data
+      ? previewMetricsState.data
+      : {
+          naturalWidth: activeLogoPreview?.width || 0,
+          naturalHeight: activeLogoPreview?.height || 0,
+        }
+  const previewLayout = hasCustomLogo
+    ? computeLogoLayout(activePreviewMetrics, { maxWidth: 260, maxHeight: 116 })
+    : null
+
+  const applicationLogoSection = (
+    <section className="settings-wide settings-logo-section" aria-labelledby="settings-app-logo-title">
+      <div className="settings-section-heading">
+        <SettingsIcon name="logo" />
+        <span>
+          <strong id="settings-app-logo-title">Application Logo</strong>
+          <small>Upload a custom logo to replace the heart-wave PMS icon in the left sidebar.</small>
+        </span>
+      </div>
+      <div className="settings-logo-card">
+        <div
+          className={`settings-logo-preview-box${hasCustomLogo ? ' has-image' : ''}`}
+          style={previewLayout ? previewLayout.containerStyle : undefined}
+          aria-label="Application logo preview"
+        >
+          {hasCustomLogo ? (
+            <img
+              src={activeLogoPreview.url}
+              alt={activeLogoPreview.fileName || 'Application logo preview'}
+              style={previewLayout.imgStyle}
+              onLoad={(event) => {
+                const bounds = analyzeImageContentBounds(event.currentTarget, {
+                  fallbackWidth: activeLogoPreview.width,
+                  fallbackHeight: activeLogoPreview.height,
+                })
+                setPreviewMetricsState({ url: activeLogoPreview.url, data: bounds })
+              }}
+            />
+          ) : (
+            <span className="settings-logo-default-mark" aria-label="Default PMS heart-wave icon">
+              <DefaultPmsLogoIcon />
+            </span>
+          )}
+        </div>
+        <div className="settings-logo-meta">
+          <div className="settings-logo-status-row">
+            <strong className="settings-logo-filename" translate="no">
+              {activeLogoPreview?.fileName || 'Default PMS Heart-Wave Icon'}
+            </strong>
+            {pendingLogo ? (
+              <span className="settings-logo-badge is-pending">Preview (unsaved)</span>
+            ) : savedLogo ? (
+              <span className="settings-logo-badge is-saved">Active in sidebar</span>
+            ) : (
+              <span className="settings-logo-badge">Default</span>
+            )}
+          </div>
+          {activeLogoPreview ? (
+            <p className="settings-logo-details">
+              {[
+                formatFileSize(activeLogoPreview.size),
+                activeLogoPreview.width > 0 && activeLogoPreview.height > 0
+                  ? `${activeLogoPreview.width} × ${activeLogoPreview.height} px`
+                  : '',
+              ].filter(Boolean).join(' · ')}
+            </p>
+          ) : null}
+          <p className="settings-logo-hint">
+            Supported formats: PNG, JPG, JPEG, SVG, WEBP (max 2 MB). Recommended: square 128×128 px or 256×256 px PNG/SVG with a transparent background.
+          </p>
+          {logoError ? <p className="settings-logo-error" role="alert">{logoError}</p> : null}
+          <div className="settings-logo-actions">
+            <input
+              ref={logoInputRef}
+              type="file"
+              hidden
+              accept=".png,.jpg,.jpeg,.svg,.webp,image/png,image/jpeg,image/svg+xml,image/webp"
+              onChange={handleLogoSelect}
+              aria-label="Upload application logo"
+            />
+            <button
+              type="button"
+              className="settings-logo-btn settings-logo-choose"
+              disabled={logoBusy || saving}
+              onClick={() => logoInputRef.current?.click()}
+            >
+              {hasCustomLogo ? 'Replace Logo' : 'Choose Logo'}
+            </button>
+            {pendingLogo ? (
+              <button
+                type="button"
+                className="settings-logo-btn settings-logo-save"
+                disabled={logoBusy || saving}
+                onClick={handleSaveLogo}
+              >
+                {logoBusy ? 'Saving...' : 'Save Logo'}
+              </button>
+            ) : null}
+            {hasCustomLogo ? (
+              <button
+                type="button"
+                className="settings-logo-btn settings-logo-remove"
+                disabled={logoBusy || saving}
+                onClick={handleRemoveLogo}
+              >
+                Remove Logo
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+
   const field = (label, key, type = 'text', placeholder = '') => <label className="settings-field"><span className="settings-field-label">{label}</span><span className="settings-control"><SettingsIcon name={key} /><input type={type} value={settings[key] || ''} onChange={(event) => update(key, event.target.value)} placeholder={placeholder} /></span></label>
   const selectField = (label, key, options) => <label className="settings-field"><span className="settings-field-label">{label}</span><span className="settings-control"><SettingsIcon name={key} /><select value={settings[key] || options[0]} onChange={(event) => update(key, event.target.value)}>{options.map((option) => <option key={option}>{option}</option>)}</select></span></label>
   const passwordField = (label, key, placeholder, visible, setVisible) => <div className="settings-field"><label className="settings-field-label" htmlFor={`settings-${key}`}>{label}</label><span className="settings-control"><SettingsIcon name={key} /><input id={`settings-${key}`} type={visible ? 'text' : 'password'} value={settings[key] || ''} onChange={(event) => update(key, event.target.value)} placeholder={placeholder} /><button className="settings-password-toggle" type="button" onClick={() => setVisible((current) => !current)} aria-label={visible ? `Hide ${label}` : `Show ${label}`} aria-pressed={visible}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">{visible ? <><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></> : <><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8" /><path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a15.8 15.8 0 0 1-3.1 3.8M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7a10 10 0 0 0 3.1-.5" /></>}</svg></button></span></div>
@@ -193,7 +475,7 @@ function SystemSettings() {
           {loading ? <div className="settings-state">Loading current settings...</div> : <>
             {error ? <div className="settings-alert">{error}</div> : null}
             {tab === 'language' ? <div className="settings-language-panel"><h2>Language</h2><p>Choose the display language for Super Admin, Admin, and Pharmacist screens.</p><label className="settings-field"><span className="settings-field-label">Display Language</span><span className="settings-control"><select value={language} onChange={(event) => setLanguage(event.target.value)}>{LANGUAGES.map((option) => <option key={option.value} value={option.value} lang={option.value} translate="no">{option.label}</option>)}</select></span></label><p role="status">Language changes apply immediately and are saved in this browser.</p></div> : null}
-            {tab === 'general' ? <div className="settings-form-grid">{field('App Name', 'appName', 'text', 'Enter application name')}{selectField('Timezone', 'timezone', ['Asia/Kolkata', 'UTC', 'America/New_York', 'Europe/London'])}{selectField('Currency', 'currency', ['INR', 'USD', 'EUR', 'GBP'])}{selectField('Status', 'status', ['Enabled', 'Disabled'])}{notesField}</div> : null}
+            {tab === 'general' ? <div className="settings-form-grid">{field('App Name', 'appName', 'text', 'Enter application name')}{selectField('Timezone', 'timezone', ['Asia/Kolkata', 'UTC', 'America/New_York', 'Europe/London'])}{selectField('Currency', 'currency', ['INR', 'USD', 'EUR', 'GBP'])}{selectField('Status', 'status', ['Enabled', 'Disabled'])}{applicationLogoSection}{notesField}</div> : null}
             {tab === 'email' ? <div className="settings-form-grid">{field('Sender Name', 'senderName', 'text', 'Pharmacy System')}{field('From Email', 'senderEmail', 'email', 'notifications@example.com')}{field('SMTP Host', 'smtpHost', 'text', 'smtp.example.com')}{field('SMTP Port', 'smtpPort', 'number', '587')}{field('SMTP Username', 'smtpUsername', 'text', 'SMTP username')}{passwordField('SMTP Password', 'smtpPassword', 'SMTP password', showSmtpPassword, setShowSmtpPassword)}{selectField('Status', 'status', ['Enabled', 'Disabled'])}{notesField}</div> : null}
             {tab === 'sms' ? <div className="settings-form-grid">{field('Configuration Name', 'smsConfigurationName', 'text', 'SMS configuration')}{field('Provider', 'smsProvider', 'text', 'Provider name')}{field('Sender ID', 'smsSenderId', 'text', 'Sender ID')}{passwordField('API Key', 'smsApiKey', 'Enter API key', showSmsApiKey, setShowSmsApiKey)}{field('API Secret', 'smsApiSecret', 'password', 'Enter API secret')}{selectField('Status', 'status', ['Enabled', 'Disabled'])}{notesField}</div> : null}
             {tab === 'payment' ? <div className="settings-form-grid">{field('Configuration Name', 'paymentConfigurationName', 'text', 'Payment configuration')}{field('Gateway Provider', 'paymentGateway', 'text', 'Gateway provider')}{field('Merchant ID', 'merchantId', 'text', 'Merchant ID')}{field('Public Key', 'publicKey', 'text', 'Public key')}{secretKeyField}{selectField('Mode', 'paymentMode', ['Test', 'Live'])}{selectField('Status', 'status', ['Enabled', 'Disabled'])}{notesField}</div> : null}

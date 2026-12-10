@@ -242,3 +242,10 @@
   .rx-stepper { gap: 12px; }
   .rx-stepper li { min-height: 40px; padding: 7px 10px; }
 }
+
+.rx-patient-search-field, .rx-notes-field { grid-column: 1 / -1; }
+.rx-patient-dropdown { width: 100%; max-width: 100%; }
+.rx-selected-patient-pill { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--rx-accent) 7%, var(--pms-surface, white)); border: 1px solid var(--rx-border); font-size: 12px; font-weight: 500; }
+.rx-clear-patient-btn { min-height: 26px !important; padding: 3px 10px !important; font-size: 12px !important; border-radius: 6px !important; }
+.rx-patient-banner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; font-size: 13px; }
+.rx-patient-banner > span { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }

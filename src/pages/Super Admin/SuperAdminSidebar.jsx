@@ -2,6 +2,7 @@ import { memo, useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { superAdminNavigation } from '../../components/superAdminNavigation'
 import { useNotificationCount } from '../../services/notificationManager'
+import PmsBrandLogo from '../../components/PmsBrandLogo'
 import './SuperAdminSidebar.css'
 
 const SuperAdminSidebarUnreadBadge = memo(function SuperAdminSidebarUnreadBadge() {
@@ -19,7 +20,7 @@ function getStoredAppName() {
       const parsed = JSON.parse(raw)
       if (parsed.appName) return parsed.appName
     }
-  } catch {}
+  } catch { /* ignore storage errors */ }
   return 'PMS'
 }
 
@@ -48,11 +49,7 @@ function SuperAdminSidebar({ activeLabel = '' }) {
   return (
     <aside className="super-admin-sidebar" aria-label="Super admin navigation">
       <div className="super-admin-brand">
-        <span className="super-admin-brand-mark">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
-          </svg>
-        </span>
+        <PmsBrandLogo className="super-admin-brand-mark" alt={`${appName || 'PMS'} logo`} />
         <div className="super-admin-brand-copy">
           <strong>{appName || 'PMS'}</strong>
           <small>Super Admin Console</small>

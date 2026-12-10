@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { newPrescription, prescriptionPayload, prescriptionTotals, savedRecord, updateMedicine, validatePrescription, parsePrescriptionDispensePlan, dispensingDraftPayload } from './prescriptionModel.js'
+import {
+  newPrescription,
+  prescriptionPayload,
+  prescriptionTotals,
+  savedRecord,
+  updateMedicine,
+  validatePrescription,
+  parsePrescriptionDispensePlan,
+  dispensingDraftPayload,
+  normalizeDispensingPatient,
+  filterPatientMatches,
+  extractPublicPatientId,
+  validatePatientSelection
+} from './prescriptionModel.js'
 
 function validDraft() {
   const draft = newPrescription()
@@ -269,5 +282,95 @@ test('quantity validation rejects invalid, zero, negative, fractional, and out-o
     )
   }
 })
+
+test('normalizeDispensingPatient retains PharmacyPatientId and normalizes phone, age, gender', () => {
+  const norm = normalizeDispensingPatient({
+    id: 14,
+    name: 'Ravi Kumar',
+    phoneNumber: '+91 98765-43210',
+    age: 34,
+    gender: 'Male',
+  })
+  assert.deepEqual(norm, {
+    id: '14',
+    patientId: '14',
+    name: 'Ravi Kumar',
+    patientName: 'Ravi Kumar',
+    phoneNumber: '9876543210',
+    patientPhone: '9876543210',
+    age: '34',
+    patientAge: '34',
+    gender: 'Male',
+    patientGender: 'Male',
+    patientCode: '',
+  })
+
+  assert.equal(normalizeDispensingPatient({ id: 0, name: 'Bad' }), null)
+  assert.equal(normalizeDispensingPatient({ id: 'PH-1-2', name: 'Bad' }), null)
+  assert.equal(normalizeDispensingPatient({ id: 5, name: '' }), null)
+})
+
+test('filterPatientMatches searches by patient name, ID, or phone number', () => {
+  const patients = [
+    normalizeDispensingPatient({ id: 3, name: 'Ananya Rao', phoneNumber: '9988776655', age: 29, gender: 'Female' }),
+    normalizeDispensingPatient({ id: 12, name: 'Vikram Singh', phoneNumber: '9123456789', age: 45, gender: 'Male' }),
+  ]
+  assert.equal(filterPatientMatches('#3', patients)[0].id, '3')
+  assert.equal(filterPatientMatches('91234', patients)[0].id, '12')
+  assert.equal(filterPatientMatches('ananya', patients)[0].id, '3')
+})
+
+test('extractPublicPatientId prefers publicPatientId and rejects non-numeric or internal fallback ids', () => {
+  assert.equal(extractPublicPatientId({ publicPatientId: 7, patient: { id: 999 } }), '7')
+  assert.equal(extractPublicPatientId({ publicPatientId: null, patient: { id: 999 } }), '')
+  assert.equal(extractPublicPatientId({ patientId: 'PH-1-7' }), '')
+  assert.equal(extractPublicPatientId({ patientId: 0 }), '')
+  assert.equal(extractPublicPatientId({ patientId: 22 }), '22')
+})
+
+test('validatePatientSelection and dispensingDraftPayload enforce required selection when configured and allow new walk-in patients otherwise', () => {
+  for (const emptyId of ['', null, undefined, '   ', 'null', 'undefined']) {
+    const draft = validDraft()
+    draft.patient.patientId = emptyId
+    assert.throws(
+      () => validatePatientSelection(draft.patient, { requirePatientId: true }),
+      /Please select a patient\./
+    )
+    assert.throws(
+      () => dispensingDraftPayload(draft, {
+        patientOnly: true,
+        requirePatientId: true,
+        availableMeds: [{ medicineId: 101, name: 'Medicine A', strength: 'As prescribed' }]
+      }),
+      /Please select a patient\./
+    )
+
+    // Without requirePatientId, walk-in patients with valid name/phone/doctor produce patientId: null
+    const walkInPayload = dispensingDraftPayload(draft, {
+      patientOnly: true,
+      availableMeds: [{ medicineId: 101, name: 'Medicine A', strength: 'As prescribed' }]
+    })
+    assert.equal(walkInPayload.patientId, null)
+  }
+
+  const noNameDraft = validDraft()
+  noNameDraft.patient.patientName = ''
+  noNameDraft.patient.patientId = '5'
+  assert.throws(() => validatePatientSelection(noNameDraft.patient), /Please select a patient\./)
+
+  const invalidIdDraft = validDraft()
+  invalidIdDraft.patient.patientId = 'PH-1-5'
+  assert.throws(() => validatePatientSelection(invalidIdDraft.patient), /Patient ID must be a whole number/)
+
+  const validPatientDraft = validDraft()
+  validPatientDraft.patient.patientId = '5'
+  const payload = dispensingDraftPayload(validPatientDraft, {
+    requirePatientId: true,
+    availableMeds: [{ medicineId: 101, name: 'Medicine A', strength: 'As prescribed' }]
+  })
+  assert.equal(payload.patientId, 5)
+  assert.equal(payload.patientName, 'Example Patient')
+})
+
 
 

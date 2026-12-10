@@ -890,8 +890,15 @@ export default function Bills() {
 
                           <button
                             type="submit"
-                            className="pm-button pm-primary"
-                            disabled={busy}
+                            className="pm-button pm-primary pm-cash-confirm-btn"
+                            disabled={
+                              busy ||
+                              !activeBillId ||
+                              !cashAmount ||
+                              !Number.isFinite(Number(cashAmount)) ||
+                              Number(cashAmount) <= 0 ||
+                              (balanceDue > 0 && Number(cashAmount) > balanceDue)
+                            }
                           >
                             <FiCheckCircle />
                             {busy ? 'Recording...' : `Confirm Cash of ${formatMoney(cashAmount || 0)}`}

@@ -40,12 +40,12 @@
 }
 
 .super-admin-brand {
-  flex: 0 0 48px;
-  min-height: 48px;
+  flex: 0 0 auto;
+  min-height: 52px;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 8px 8px;
+  gap: 10px;
+  padding: 0 4px 10px;
   border-bottom: 1px solid var(--pms-border, #dbeaf6);
   margin-bottom: 12px;
 }
@@ -60,6 +60,11 @@
   box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
   display: grid;
   place-items: center;
+}
+
+.super-admin-brand-copy {
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .super-admin-brand-copy strong {
@@ -240,7 +245,7 @@
   text-align: center;
 }
 
-:is(.super-admin-shell, .admins-page-shell, .profile-super-admin-shell).sidebar-collapsed .super-admin-brand-mark {
+:is(.super-admin-shell, .admins-page-shell, .profile-super-admin-shell).sidebar-collapsed .super-admin-brand-mark:not(.has-custom-logo) {
   width: 32px;
   height: 32px;
   flex-basis: 32px;

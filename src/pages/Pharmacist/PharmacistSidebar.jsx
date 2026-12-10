@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { pharmacistNavigation } from './pharmacistNavigation'
 import { hasPharmacistPermission, readPharmacistPermissions } from '../../config/permissions'
 import { useNotificationCount } from '../../services/notificationManager'
+import PmsBrandLogo from '../../components/PmsBrandLogo'
 import '../Admin/AdminSidebar.css'
 import './PharmacistSidebar.css'
 
@@ -73,11 +74,7 @@ function PharmacistSidebar({ activeLabel, onNavigate }) {
     <aside className="branch-admin-sidebar pharmacist-sidebar" aria-label="Pharmacist navigation">
       {/* Brand Header */}
       <div className="branch-admin-brand" onClick={() => goTo('/pharmacist/dashboard')} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); goTo('/pharmacist/dashboard') } }} role="button" tabIndex={0}>
-        <span className="branch-admin-brand-mark">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
-          </svg>
-        </span>
+        <PmsBrandLogo className="branch-admin-brand-mark" alt={`${appName || 'PMS'} logo`} />
         <div className="branch-admin-brand-copy">
           <strong>{appName || 'PMS'}</strong>
           <small>Pharmacist Console</small>
