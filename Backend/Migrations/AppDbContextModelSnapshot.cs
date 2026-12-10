@@ -90,6 +90,7 @@ namespace AuthDemo.Migrations
                 entity.Property<int?>("PharmacyId").HasColumnType("int");
                 entity.Property<DateTime?>("ActivatedAt").HasColumnType("datetime2");
                 entity.Property<DateTime?>("ExpiresAt").HasColumnType("datetime2");
+                entity.Property<int?>("GatewaySettingsId").HasColumnType("int");
                 SqlServerPropertyBuilderExtensions.UseIdentityColumn(entity.Property<int>("Id"));
                 entity.HasKey("Id");
                 entity.HasIndex("AdminId").IsUnique().HasFilter("[AdminId] IS NOT NULL");
@@ -2597,6 +2598,72 @@ b.Navigation("Patient");
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
+
+            modelBuilder.Entity("AuthDemo.Models.PharmacySubscriptionEmailOutbox", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("int");
+
+                SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                b.Property<int>("AttemptCount")
+                    .HasColumnType("int");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("datetime2");
+
+                b.Property<string>("EncryptedTemporaryPassword")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("nvarchar(1000)");
+
+                b.Property<string>("LastError")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<string>("LoginUrl")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<DateTime>("NextAttemptAt")
+                    .HasColumnType("datetime2");
+
+                b.Property<string>("PharmacyName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<string>("RecipientEmail")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("nvarchar(256)");
+
+                b.Property<string>("RecipientName")
+                    .IsRequired()
+                    .HasMaxLength(150)
+                    .HasColumnType("nvarchar(150)");
+
+                b.Property<DateTime?>("SentAt")
+                    .HasColumnType("datetime2");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("nvarchar(16)");
+
+                b.Property<int>("SubscriptionRequestId")
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasIndex("SubscriptionRequestId");
+
+                b.HasIndex("Status", "NextAttemptAt");
+
+                b.ToTable("PharmacySubscriptionEmailOutboxes");
+            });
 
 #pragma warning restore 612, 618
         }

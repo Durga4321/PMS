@@ -14,15 +14,18 @@ public sealed record ProvisionedPharmacyResult(
     int BranchId,
     int AdminId,
     string Email,
-    string? TemporaryPassword,
-    string LoginUrl);
+    string LoginUrl,
+    bool CredentialsEmailed);
 
 public sealed class PharmacySubscriptionProvisioningService(
     AppDbContext db,
     IEmailService emailService,
+    PmsCashfreeSupport cashfreeSupport,
     IConfiguration configuration,
     ILogger<PharmacySubscriptionProvisioningService> logger)
 {
+    private const int MaxEmailAttempts = 10;
+
     public string ResolveLoginUrl()
     {
         var configured = configuration["PharmacyFrontend:LoginUrl"];
@@ -37,6 +40,7 @@ public sealed class PharmacySubscriptionProvisioningService(
     {
         var now = DateTime.UtcNow;
         var loginUrl = ResolveLoginUrl();
+        int? outboxIdToSend = null;
 
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
 
@@ -50,6 +54,10 @@ public sealed class PharmacySubscriptionProvisioningService(
                 .Select(b => (int?)b.Id)
                 .FirstOrDefaultAsync(ct) ?? 0;
 
+            var alreadySent = await db.PharmacySubscriptionEmailOutboxes.AsNoTracking()
+                .AnyAsync(o => o.SubscriptionRequestId == request.Id &&
+                               o.Status == PharmacySubscriptionEmailOutbox.StatusSent, ct);
+
             await tx.CommitAsync(ct);
             return new ProvisionedPharmacyResult(
                 AlreadyProvisioned: true,
@@ -57,8 +65,8 @@ public sealed class PharmacySubscriptionProvisioningService(
                 BranchId: existingBranchId,
                 AdminId: request.AdminId.Value,
                 Email: request.Email,
-                TemporaryPassword: null,
-                LoginUrl: loginUrl);
+                LoginUrl: loginUrl,
+                CredentialsEmailed: alreadySent);
         }
 
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
@@ -84,8 +92,8 @@ public sealed class PharmacySubscriptionProvisioningService(
                     BranchId: existingUser.BranchId.Value,
                     AdminId: existingUser.Id,
                     Email: existingUser.Email ?? request.Email,
-                    TemporaryPassword: null,
-                    LoginUrl: loginUrl);
+                    LoginUrl: loginUrl,
+                    CredentialsEmailed: false);
             }
 
             throw new InvalidOperationException("An account with this email already exists.");
@@ -165,23 +173,25 @@ public sealed class PharmacySubscriptionProvisioningService(
         request.AdminId = admin.Id;
         request.PharmacyId = pharmacy.Id;
 
+        var outbox = new PharmacySubscriptionEmailOutbox
+        {
+            SubscriptionRequestId = request.Id,
+            RecipientEmail = admin.Email!,
+            RecipientName = admin.Name ?? request.FullName,
+            PharmacyName = pharmacy.Name,
+            EncryptedTemporaryPassword = cashfreeSupport.Encrypt(temporaryPassword),
+            LoginUrl = loginUrl,
+            Status = PharmacySubscriptionEmailOutbox.StatusPending,
+            NextAttemptAt = now,
+            CreatedAt = now
+        };
+        db.PharmacySubscriptionEmailOutboxes.Add(outbox);
+
         await db.SaveChangesAsync(ct);
+        outboxIdToSend = outbox.Id;
         await tx.CommitAsync(ct);
 
-        try
-        {
-            await emailService.SendPharmacyAdminWelcomeEmailAsync(
-                admin.Email!,
-                admin.Name ?? request.FullName,
-                temporaryPassword,
-                loginUrl);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex,
-                "Failed to send welcome email after provisioning subscription {RequestId} for {Email}",
-                request.Id, admin.Email);
-        }
+        var emailed = outboxIdToSend.HasValue && await TryDeliverOutboxAsync(outboxIdToSend.Value, ct);
 
         return new ProvisionedPharmacyResult(
             AlreadyProvisioned: false,
@@ -189,7 +199,62 @@ public sealed class PharmacySubscriptionProvisioningService(
             BranchId: mainBranch.Id,
             AdminId: admin.Id,
             Email: admin.Email!,
-            TemporaryPassword: temporaryPassword,
-            LoginUrl: loginUrl);
+            LoginUrl: loginUrl,
+            CredentialsEmailed: emailed);
+    }
+
+    public async Task<bool> TryDeliverOutboxAsync(int outboxId, CancellationToken ct)
+    {
+        var outbox = await db.PharmacySubscriptionEmailOutboxes
+            .SingleOrDefaultAsync(x => x.Id == outboxId, ct);
+
+        if (outbox is null)
+            return false;
+
+        if (outbox.Status == PharmacySubscriptionEmailOutbox.StatusSent)
+            return true;
+
+        if (outbox.Status == PharmacySubscriptionEmailOutbox.StatusFailed || outbox.AttemptCount >= MaxEmailAttempts)
+            return false;
+
+        try
+        {
+            var temporaryPassword = cashfreeSupport.Decrypt(outbox.EncryptedTemporaryPassword);
+            await emailService.SendPharmacyAdminWelcomeEmailAsync(
+                outbox.RecipientEmail,
+                outbox.RecipientName,
+                temporaryPassword,
+                outbox.LoginUrl);
+
+            outbox.Status = PharmacySubscriptionEmailOutbox.StatusSent;
+            outbox.SentAt = DateTime.UtcNow;
+            outbox.AttemptCount += 1;
+            outbox.LastError = null;
+            outbox.EncryptedTemporaryPassword = string.Empty;
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
+        {
+            outbox.AttemptCount += 1;
+            var msg = ex.Message;
+            outbox.LastError = msg.Length > 500 ? msg[..500] : msg;
+
+            if (outbox.AttemptCount >= MaxEmailAttempts)
+            {
+                outbox.Status = PharmacySubscriptionEmailOutbox.StatusFailed;
+            }
+            else
+            {
+                var delayMinutes = Math.Min(60, (int)Math.Pow(2, outbox.AttemptCount - 1));
+                outbox.NextAttemptAt = DateTime.UtcNow.AddMinutes(delayMinutes);
+            }
+
+            await db.SaveChangesAsync(ct);
+            logger.LogWarning(
+                "Deferred welcome email delivery for subscription {RequestId} (attempt {Attempt}/{Max}).",
+                outbox.SubscriptionRequestId, outbox.AttemptCount, MaxEmailAttempts);
+            return false;
+        }
     }
 }

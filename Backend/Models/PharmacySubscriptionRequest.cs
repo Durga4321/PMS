@@ -32,4 +32,5 @@ public sealed class PharmacySubscriptionRequest
     [MaxLength(100)] public string? RazorpayPaymentLinkId { get; set; }
     [MaxLength(100)] public string? RazorpayPaymentId { get; set; }
     public DateTime? PaidAt { get; set; }
+    public int? GatewaySettingsId { get; set; }
 }

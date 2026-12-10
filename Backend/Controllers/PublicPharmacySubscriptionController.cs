@@ -130,7 +130,7 @@ public sealed class PublicPharmacySubscriptionController(
     [HttpPost("pharmacy-subscriptions/checkout")]
     public async Task<IActionResult> Checkout(PublicPharmacyCheckoutRequest input, CancellationToken ct)
     {
-        if (!gateway.IsOrderGatewayConfigured)
+        if (!await gateway.IsOrderGatewayConfiguredAsync(ct))
             return StatusCode(503, new { message = "Online subscription payments are not configured." });
 
         var plan = await db.PharmacySubscriptionPlans.AsNoTracking()
@@ -165,7 +165,7 @@ public sealed class PublicPharmacySubscriptionController(
             {
                 try
                 {
-                    var existingOrder = await gateway.FindOrderAsync(existingRequest.PaymentReference, ct);
+                    var existingOrder = await gateway.FindOrderAsync(existingRequest, ct);
                     if (existingOrder is not null && !string.IsNullOrWhiteSpace(existingOrder.SessionId))
                     {
                         var retryToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
@@ -173,12 +173,15 @@ public sealed class PublicPharmacySubscriptionController(
                         existingRequest.InvitationExpiresAt = DateTime.UtcNow.AddHours(24);
                         await db.SaveChangesAsync(ct);
 
+                        var creds = await gateway.ResolveCredentialsForRequestAsync(existingRequest, ct);
                         return Ok(new
                         {
                             orderId = existingOrder.Id,
                             paymentSessionId = existingOrder.SessionId,
                             returnToken = retryToken,
-                            environment = gateway.CheckoutMode
+                            environment = creds is not null
+                                ? PharmacySubscriptionCashfree.ToCheckoutMode(creds.Environment)
+                                : gateway.CheckoutMode
                         });
                     }
                 }
@@ -199,10 +202,10 @@ public sealed class PublicPharmacySubscriptionController(
         var customerId = $"sub_{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedEmail))).ToLowerInvariant()[..20]}";
         var amountInr = amountPaise.Value / 100m;
 
-        PmsCashfreeOrders.Order cashfreeOrder;
+        CheckoutOrderCreationResult checkoutResult;
         try
         {
-            cashfreeOrder = await gateway.CreateCheckoutOrderAsync(
+            checkoutResult = await gateway.CreateCheckoutOrderAsync(
                 orderId,
                 amountInr,
                 customerId,
@@ -219,6 +222,7 @@ public sealed class PublicPharmacySubscriptionController(
             return StatusCode(502, new { message = "Could not initiate Cashfree checkout. Please try again." });
         }
 
+        var cashfreeOrder = checkoutResult.Order;
         if (string.IsNullOrWhiteSpace(cashfreeOrder.SessionId))
             return StatusCode(502, new { message = "Cashfree did not return a payment session." });
 
@@ -238,6 +242,7 @@ public sealed class PublicPharmacySubscriptionController(
             Status = "AwaitingPayment",
             PaymentReference = orderId,
             CashfreePaymentLinkId = idempotencyKey,
+            GatewaySettingsId = checkoutResult.GatewaySettingsId,
             InvitationHash = returnTokenHash,
             InvitationExpiresAt = now.AddHours(24),
             CreatedAt = now
@@ -251,7 +256,7 @@ public sealed class PublicPharmacySubscriptionController(
             orderId = cashfreeOrder.Id,
             paymentSessionId = cashfreeOrder.SessionId,
             returnToken,
-            environment = gateway.CheckoutMode
+            environment = checkoutResult.CheckoutMode
         });
     }
 
@@ -259,7 +264,7 @@ public sealed class PublicPharmacySubscriptionController(
     [HttpPost("pharmacy-subscriptions/checkout/verify")]
     public async Task<IActionResult> VerifyCheckout(VerifyPharmacyCheckoutRequest input, CancellationToken ct)
     {
-        if (!gateway.IsOrderGatewayConfigured)
+        if (!await gateway.IsOrderGatewayConfiguredAsync(ct))
             return StatusCode(503, new { message = "Online subscription payments are not configured." });
 
         var request = await db.PharmacySubscriptionRequests.AsNoTracking()
@@ -287,14 +292,15 @@ public sealed class PublicPharmacySubscriptionController(
                 pharmacyId = provisioned.PharmacyId,
                 branchId = provisioned.BranchId,
                 email = provisioned.Email,
-                loginUrl = provisioned.LoginUrl
+                loginUrl = provisioned.LoginUrl,
+                credentialsEmailed = provisioned.CredentialsEmailed
             });
         }
 
         PmsCashfreeOrders.Order? cashfreeOrder;
         try
         {
-            cashfreeOrder = await gateway.FindOrderAsync(request.PaymentReference!, ct);
+            cashfreeOrder = await gateway.FindOrderAsync(request, ct);
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException || ex is TaskCanceledException && !ct.IsCancellationRequested)
         {
@@ -323,8 +329,8 @@ public sealed class PublicPharmacySubscriptionController(
             pharmacyId = result.PharmacyId,
             branchId = result.BranchId,
             email = result.Email,
-            temporaryPassword = result.TemporaryPassword,
-            loginUrl = result.LoginUrl
+            loginUrl = result.LoginUrl,
+            credentialsEmailed = result.CredentialsEmailed
         });
     }
 

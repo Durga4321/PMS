@@ -770,11 +770,11 @@ async function request(path, options = {}) {
         .filter((msg) => typeof msg === 'string' && msg.trim())
       if (validationMsgs.length) errorMsg = validationMsgs.join(' ')
     }
-    if (response.status === 502) {
+    if (!errorMsg && response.status === 502) {
       errorMsg = 'Backend server is offline or unreachable (502 Bad Gateway). Please ensure your backend API server is running.'
-    } else if (response.status === 503) {
+    } else if (!errorMsg && response.status === 503) {
       errorMsg = 'Backend server is temporarily unavailable (503 Service Unavailable).'
-    } else if (response.status === 504) {
+    } else if (!errorMsg && response.status === 504) {
       errorMsg = 'Backend server request timed out (504 Gateway Timeout).'
     } else if (!errorMsg) {
       errorMsg = data?.title || data?.Title || response.statusText || 'Request failed. Please try again.'
