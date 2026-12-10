@@ -3921,6 +3921,13 @@ export const listPharmacyEvidence = (params = {}) =>
   request(`pharmacy/evidence${queryString(params)}`, { authRole: 'pharmacist' })
 
 // 4. Branch Payment Settings APIs
+export const getPlatformPaymentSettings = (options = {}) =>
+  request('payment-settings/platform', { ...options, authRole: 'superAdmin' })
+export const updatePlatformPaymentSettings = (payload, options = {}) =>
+  request('payment-settings/platform', { ...options, authRole: 'superAdmin', method: 'PUT', body: JSON.stringify(apiPayload(payload)) })
+export const verifyPlatformPaymentSettings = (options = {}) =>
+  request('payment-settings/platform/verify', { ...options, authRole: 'superAdmin', method: 'POST' })
+
 export const listBranchPaymentSettings = (params = {}) =>
   request(`payment-settings/branches${queryString(params)}`)
 export const getBranchPaymentSettings = (branchId) =>

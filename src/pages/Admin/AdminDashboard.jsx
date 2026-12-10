@@ -13,7 +13,6 @@ import {
   isAbortError
 } from '../../config/api'
 import AdminLayout from './AdminLayout'
-import AdminTable from './AdminTable'
 import DashboardGreetingCard from '../../components/DashboardGreetingCard'
 
 function parseFlexibleDate(raw) {
@@ -39,27 +38,6 @@ function parseFlexibleDate(raw) {
     if (!isNaN(d.getTime())) return d
   }
   return null
-}
-
-const dashboardTables = {
-  medicines: {
-    title: 'Medicines',
-    action: '+ Add Medicine',
-    headers: ['Name', 'Category', 'Strength', 'Unit', 'Action'],
-    rows: [],
-  },
-  stock: {
-    title: 'Stock Management',
-    action: '+ Stock In',
-    headers: ['Medicine', 'Batch No.', 'Qty', 'Expiry Date', 'Status'],
-    rows: [],
-  },
-  reports: {
-    title: 'Reports',
-    action: 'Generate',
-    headers: ['Report', 'Type', 'Created By', 'Status'],
-    rows: [],
-  },
 }
 
 const unwrap = (response) => response?.data?.dashboard || response?.data || response?.dashboard || response || {}
@@ -240,7 +218,7 @@ function AdminDashboard() {
     const pMed = listMedicines({}, { signal: getChildSignal('medicines'), timeout: 20000, throwOnError: true })
     const pInv = getInventory({}, { signal: getChildSignal('inventory'), timeout: 20000 })
     const pBills = listBills({}, { signal: getChildSignal('bills'), timeout: 20000 })
-    const pDaily = getDailySalesReport({}, { signal: getChildSignal('dailySales'), timeout: 20000 })
+    const pDaily = getDailySalesReport({ range: '30d', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }, { signal: getChildSignal('dailySales'), timeout: 20000 })
     const pPay = getPharmacyPayments({}, { signal: getChildSignal('payments'), timeout: 20000 })
 
     pMed
@@ -684,6 +662,47 @@ function AdminDashboard() {
     }
   }, [dashboard, inventoryList, medicinesList, billsList, dailySalesData, paymentsList, branchesList])
 
+  const salesSeries = useMemo(() => {
+    const dayCount = salesFilter === 'today' ? 1 : salesFilter === '30d' ? 30 : 7
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    const days = Array.from({ length: dayCount }, (_, index) => {
+      const date = new Date(today)
+      date.setDate(today.getDate() - (dayCount - index - 1))
+      return { date, key: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`, amount: 0, transactions: 0 }
+    })
+    const byDate = new Map(days.map((day) => [day.key, day]))
+    const records = Array.isArray(dailySalesData)
+      ? dailySalesData
+      : dailySalesData?.dailySales || dailySalesData?.salesByDay || dailySalesData?.daily || dailySalesData?.items || dailySalesData?.records || dailySalesData?.sales || []
+
+    if (Array.isArray(records) && records.length) {
+      records.forEach((record) => {
+        const date = parseFlexibleDate(record?.date || record?.saleDate || record?.createdAt || record?.day || record?.period)
+        if (!date) return
+        const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+        const day = byDate.get(key)
+        if (!day) return
+        day.amount += Number(record?.totalSales || record?.totalRevenue || record?.amount || record?.sales || record?.revenue || 0) || 0
+        day.transactions += Number(record?.transactionCount || record?.billCount || record?.count || 0) || 0
+      })
+    } else {
+      billsList.forEach((bill) => {
+        const date = parseFlexibleDate(bill?.createdAt || bill?.billDate || bill?.date || bill?.invoiceDate || bill?.createdOn)
+        if (!date) return
+        const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+        const day = byDate.get(key)
+        if (!day) return
+        day.amount += Number(bill?.paidAmount || bill?.totalAmount || bill?.grandTotal || bill?.amount || bill?.total || 0) || 0
+        day.transactions += 1
+      })
+    }
+    return days
+  }, [salesFilter, dailySalesData, billsList])
+  const salesSeriesTotal = salesSeries.reduce((sum, day) => sum + day.amount, 0)
+  const salesSeriesTransactions = salesSeries.reduce((sum, day) => sum + day.transactions, 0)
+  const salesChartMax = Math.max(...salesSeries.map((day) => day.amount), 1)
+
   const adminUser = (() => {
     try {
       return JSON.parse(sessionStorage.getItem('pharmacyAdminUser') || localStorage.getItem('pharmacyAdminUser') || '{}')
@@ -809,38 +828,35 @@ function AdminDashboard() {
               <div style={{ padding: '36px 16px', textAlign: 'center', color: '#64748b' }}>
                 <p style={{ margin: 0, fontSize: '14px', fontWeight: 500 }}>Loading sales overview…</p>
               </div>
-            ) : view.totalSalesValue > 0 || billsList.length > 0 ? (
-              <div style={{ padding: '20px 8px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+            ) : (
+              <div className="admin-sales-chart">
+                <div className="admin-sales-chart-summary">
                   <div>
-                    <span style={{ fontSize: '12px', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Pharmacist Revenue</span>
-                    <div style={{ fontSize: '26px', fontWeight: 700, color: '#0f172a' }}>₹{Number(view.totalSalesValue || 0).toLocaleString('en-IN')}</div>
+                    <span>{salesFilter === 'today' ? 'TODAY’S SALES' : `SALES IN THE LAST ${salesFilter === '30d' ? '30 DAYS' : '7 DAYS'}`}</span>
+                    <strong>₹{salesSeriesTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong>
                   </div>
                   <span className="live-status-pill" style={{ background: '#ecfdf5', color: '#059669', borderColor: '#a7f3d0' }}>
-                    <i className="pulse-dot-green" /> {billsList.length || 1} Transactions
+                    <i className="pulse-dot-green" /> {salesSeriesTransactions} transactions
                   </span>
                 </div>
-                <div style={{ background: '#f8fafc', borderRadius: '8px', padding: '16px', border: '1px solid #e2e8f0' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', color: '#475569', marginBottom: '8px' }}>
-                    <span>Dispensed / Paid Orders</span>
-                    <strong>{billsList.length || 1} completed</strong>
-                  </div>
-                  <div style={{ height: '8px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
-                    <div style={{ width: '100%', height: '100%', background: 'linear-gradient(90deg, #2563eb, #3b82f6)', borderRadius: '4px' }} />
+                <div className="admin-sales-chart-scroll" tabIndex={0} aria-label="Scrollable daily sales chart">
+                  <div className={`admin-sales-chart-plot${salesFilter === 'today' ? ' is-today' : ''}`}>
+                    <div className="admin-sales-chart-grid" aria-hidden="true"><i /><i /><i /><i /></div>
+                    {salesSeries.map((day) => {
+                      const height = day.amount ? Math.max(5, (day.amount / salesChartMax) * 100) : 0
+                      return (
+                        <div className="admin-sales-chart-day" key={day.key} title={`${day.date.toLocaleDateString()} · ₹${day.amount.toLocaleString('en-IN')} · ${day.transactions} transactions`}>
+                          <div className="admin-sales-chart-bar-wrap">
+                            <span className="admin-sales-chart-value">{day.amount ? `₹${day.amount.toLocaleString('en-IN', { maximumFractionDigits: 0 })}` : '—'}</span>
+                            <div className={`admin-sales-chart-bar${day.amount ? '' : ' is-empty'}`} style={{ height: `${height}%` }} />
+                          </div>
+                          <span className="admin-sales-chart-label">{salesFilter === '30d' ? day.date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : salesFilter === 'today' ? 'Today' : day.date.toLocaleDateString('en-IN', { weekday: 'short' })}</span>
+                        </div>
+                      )
+                    })}
                   </div>
                 </div>
-              </div>
-            ) : (
-              <div className="analytics-empty-state">
-                <div className="analytics-empty-icon">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <line x1="18" y1="20" x2="18" y2="10" />
-                    <line x1="12" y1="20" x2="12" y2="4" />
-                    <line x1="6" y1="20" x2="6" y2="14" />
-                  </svg>
-                </div>
-                <h3>No sales activity recorded yet</h3>
-                <p>Sales transactions from pharmacist dispensing will appear here in real time.</p>
+                <p className="admin-sales-chart-hint">Scroll horizontally to review each day. Sales are grouped by transaction date.</p>
               </div>
             )}
           </div>
@@ -889,62 +905,26 @@ function AdminDashboard() {
         </section>
       </section>
 
-      {/* Lower Dashboard Tables Grid */}
-      <section className="branch-grid three">
-        <AdminTable
-          {...dashboardTables.medicines}
-          loading={loading}
-          rows={view.topMedicines.slice(0, 5).map((item) => {
-            const qty = getItemStock(item)
-            const st = String(text(item, ['status'], 'Active')).toLowerCase()
-            const isInactive = st.includes('inactive') || item?.isActive === false
-            const statusText = isInactive
-              ? 'Inactive'
-              : (qty > 0 || st.includes('active') ? 'Active' : 'Out of Stock')
-            return [
-              text(item, ['name', 'medicineName', 'genericName']),
-              text(item, ['category', 'categoryName']),
-              text(item, ['strength']),
-              text(item, ['unit', 'dosageForm']),
-              statusText,
-            ]
-          })}
-          onActionClick={() => navigate('/admin/medicines')}
-          onViewAll={() => navigate('/admin/medicines')}
-          scrollable={false}
-        />
-        <AdminTable
-          {...dashboardTables.stock}
-          loading={loading}
-          rows={view.recentStock.slice(0, 5).map((item) => {
-            const qty = getItemStock(item)
-            const rawExpiry = text(item, ['expiryDate', 'expiry', 'expiresAt'], '-')
-            const expiryText = typeof rawExpiry === 'string' && rawExpiry.includes('T') ? rawExpiry.split('T')[0] : String(rawExpiry || '-')
-            return [
-              text(item, ['medicineName', 'name', 'genericName']),
-              text(item, ['batchNo', 'batchNumber', 'code', 'medicineCode'], 'BATCH-01'),
-              qty,
-              expiryText,
-              qty > 0 ? text(item, ['status'], 'In Stock') : 'Out of Stock',
-            ]
-          })}
-          onActionClick={() => navigate('/inventory')}
-          onViewAll={() => navigate('/inventory')}
-          scrollable={false}
-        />
-        <AdminTable
-          {...dashboardTables.reports}
-          loading={loading}
-          rows={view.reports.slice(0, 5).map((item) => [
-            text(item, ['title', 'name', 'report']),
-            text(item, ['type', 'category']),
-            text(item, ['createdBy', 'userName']),
-            text(item, ['status'], 'Ready'),
-          ])}
-          onActionClick={() => navigate('/admin/reports')}
-          onViewAll={() => navigate('/admin/reports')}
-          scrollable={false}
-        />
+      <section className="admin-quick-actions" aria-labelledby="admin-quick-actions-title">
+        <h2 id="admin-quick-actions-title">Quick Actions</h2>
+        <div className="admin-quick-actions-grid">
+          {[
+            { title: 'Add Medicine', description: 'Create a medicine record', route: '/admin/medicines', icon: '＋' },
+            { title: 'Stock In', description: 'Record incoming stock', route: '/admin/stock', icon: '↓' },
+            { title: 'Add Supplier', description: 'Register a supplier', route: '/admin/suppliers', icon: '＋' },
+            { title: 'Stock Transfer', description: 'Move stock between branches', route: '/admin/stock-transfers', icon: '⇄' },
+            { title: 'Purchase Order', description: 'Create a supplier order', route: '/admin/purchase-orders', icon: '▤' },
+          ].map((action) => (
+            <button className="admin-quick-action" key={action.title} type="button" onClick={() => navigate(action.route)}>
+              <span className="admin-quick-action-icon" aria-hidden="true">{action.icon}</span>
+              <span className="admin-quick-action-copy">
+                <strong>{action.title}</strong>
+                <small>{action.description}</small>
+              </span>
+              <span className="admin-quick-action-arrow" aria-hidden="true">→</span>
+            </button>
+          ))}
+        </div>
       </section>
     </AdminLayout>
   )

@@ -35,14 +35,6 @@ function loadCashfreeSdk() {
   return cashfreeSdkPromise
 }
 
-function checkoutContext() {
-  try {
-    return JSON.parse(sessionStorage.getItem(CHECKOUT_CONTEXT_KEY) || 'null')
-  } catch {
-    return null
-  }
-}
-
 function responseData(response) {
   return response?.data?.checkout || response?.data?.subscription || response?.data || response?.checkout || response?.subscription || response || {}
 }
@@ -75,7 +67,6 @@ export default function PlanInquiry() {
   const [selectedPlanId, setSelectedPlanId] = useState(urlPlan)
   const [billingCycle, setBillingCycle] = useState(initialCycle)
   const [submitting, setSubmitting] = useState(false)
-  const [payingOnline, setPayingOnline] = useState(false)
   const [verifyingPayment, setVerifyingPayment] = useState(false)
   const [verifiedCheckout, setVerifiedCheckout] = useState(null)
   const [submittedData, setSubmittedData] = useState(null)
@@ -172,43 +163,6 @@ export default function PlanInquiry() {
 
   const price = billingCycle === 'yearly' ? currentPlan.yearlyPrice : currentPlan.monthlyPrice
 
-  const verifyReturnedPayment = useCallback(async () => {
-    const orderId = searchParams.get('order_id')
-    if (!orderId || checkingPayment) return
-    const context = checkoutContext()
-    if (!context?.orderId || context.orderId !== orderId || !context.returnToken) {
-      setPaymentError('We could not securely match this payment to your checkout. Contact support with your order ID: ' + orderId)
-      return
-    }
-    setCheckingPayment(true)
-    setPaymentError('')
-    try {
-      const response = await verifyPublicSubscriptionPayment({ orderId, returnToken: context.returnToken })
-      const result = responseData(response)
-      const status = String(result.paymentStatus || result.orderStatus || result.status || '').toLowerCase()
-      const credentials = result.credentials || result.accountCredentials || result.pharmacyAdminCredentials || result.adminCredentials
-      const paid = ['paid', 'success', 'successful', 'completed', 'active'].includes(status) || result.paymentVerified === true
-      if (paid && credentials) {
-        setPaymentResult({ ...result, credentials, email: result.email || context.email })
-        sessionStorage.removeItem(CHECKOUT_CONTEXT_KEY)
-        showToast('Payment confirmed. Your pharmacy account is ready.', 'success')
-      } else if (paid) {
-        setPaymentResult({ ...result, email: result.email || context.email, provisioningPending: true })
-      } else {
-        setPaymentResult({ ...result, email: context.email, paymentPending: true })
-        setPaymentError(result.message || 'Payment is not confirmed yet. Wait a moment and check again.')
-      }
-    } catch (error) {
-      setPaymentError(error.message || 'Unable to verify payment right now. Please retry shortly.')
-    } finally {
-      setCheckingPayment(false)
-    }
-  }, [checkingPayment, searchParams, showToast])
-
-  useEffect(() => {
-    if (searchParams.get('order_id')) verifyReturnedPayment()
-  }, [searchParams, verifyReturnedPayment])
-
   function handleChange(field, value) {
     setForm((prev) => ({ ...prev, [field]: value }))
   }
@@ -231,58 +185,6 @@ export default function PlanInquiry() {
       return false
     }
     return true
-  }
-
-  async function loadCashfreeSdk() {
-    if (window.Cashfree) return window.Cashfree
-    await new Promise((resolve, reject) => {
-      const script = document.createElement('script')
-      script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js'
-      script.async = true
-      script.onload = resolve
-      script.onerror = () => reject(new Error('Failed to load Cashfree Checkout SDK.'))
-      document.head.appendChild(script)
-    })
-    return window.Cashfree
-  }
-
-  async function handleCheckoutPay() {
-    if (!validateForm()) return
-    setPayingOnline(true)
-    try {
-      const idempotencyKey = (typeof crypto !== 'undefined' && crypto.randomUUID)
-        ? crypto.randomUUID()
-        : `chk-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
-
-      const checkoutRes = await createPublicSubscriptionCheckout({
-        planId: Number(currentPlan.id) || 1,
-        billingCycle: billingCycle === 'yearly' ? 'annual' : 'monthly',
-        fullName: form.fullName.trim(),
-        pharmacyName: form.pharmacyName.trim(),
-        email: form.email.trim(),
-        phone: form.phone.trim(),
-        city: form.city.trim() || null,
-        branchCount: parseInt(form.branchCount, 10) || 1,
-        returnUrl: `${window.location.origin}/plan-inquiry`,
-        idempotencyKey,
-      })
-
-      const data = checkoutRes?.data || checkoutRes
-      if (!data?.paymentSessionId) {
-        throw new Error('Checkout session could not be created.')
-      }
-
-      const CashfreeFactory = await loadCashfreeSdk()
-      const cashfree = CashfreeFactory({ mode: data.environment === 'production' ? 'production' : 'sandbox' })
-      await cashfree.checkout({
-        paymentSessionId: data.paymentSessionId,
-        redirectTarget: '_self',
-      })
-    } catch (err) {
-      showToast(err?.message || 'Unable to start online checkout.', 'error')
-    } finally {
-      setPayingOnline(false)
-    }
   }
 
   async function handleSubmit(e) {
@@ -316,7 +218,7 @@ export default function PlanInquiry() {
 
       const payload = {
         ...form,
-        planId: currentPlan.id,
+        planId: Number(currentPlan.id) || currentPlan.id,
         planCode: currentPlan.code,
         planName: currentPlan.name,
         billingCycle,
@@ -377,9 +279,7 @@ export default function PlanInquiry() {
             {verifiedCheckout.provisioned && (
               <div className="plan-inquiry-summary-box">
                 <div><span>Admin Email</span><strong>{verifiedCheckout.email}</strong></div>
-                {verifiedCheckout.temporaryPassword && (
-                  <div><span>Temporary Password</span><strong>{verifiedCheckout.temporaryPassword}</strong></div>
-                )}
+                <div><span>Login Details</span><strong>Sent to your email address</strong></div>
                 <div><span>Pharmacy ID</span><strong>#{verifiedCheckout.pharmacyId}</strong></div>
                 <div><span>Branch ID</span><strong>#{verifiedCheckout.branchId}</strong></div>
               </div>
@@ -653,31 +553,19 @@ export default function PlanInquiry() {
 
                     <div className="plan-inquiry-field plan-inquiry-field--submit">
                       <label className="plan-inquiry-label-spacer" aria-hidden="true">&nbsp;</label>
-                      <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                        {!isDemoMode && price != null && (
-                          <button
-                            type="button"
-                            className="plan-inquiry-submit-btn"
-                            disabled={submitting || payingOnline}
-                            onClick={handleCheckoutPay}
-                          >
-                            {payingOnline ? 'Opening Checkout...' : 'Pay & Activate Now →'}
-                          </button>
-                        )}
-                        <button
-                          type="submit"
-                          className="plan-inquiry-submit-btn"
-                          disabled={submitting || payingOnline || (!isDemoMode && price == null)}
-                        >
-                          {submitting
-                            ? 'Sending Request...'
-                            : isDemoMode
-                            ? 'Request Demo Video →'
-                            : price == null
-                            ? 'Plan Option Unavailable'
-                            : 'Send Request to Super Admin →'}
-                        </button>
-                      </div>
+                      <button
+                        type="submit"
+                        className="plan-inquiry-submit-btn"
+                        disabled={submitting || (!isDemoMode && price == null)}
+                      >
+                        {submitting
+                          ? (isDemoMode ? 'Sending Request...' : 'Opening Cashfree...')
+                          : isDemoMode
+                          ? 'Request Demo Video →'
+                          : price == null
+                          ? 'Plan Option Unavailable'
+                          : 'Pay & Activate with Cashfree →'}
+                      </button>
                     </div>
                   </div>
                 </form>

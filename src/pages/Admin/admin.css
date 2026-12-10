@@ -298,6 +298,101 @@
   min-height: 200px;
 }
 
+.admin-sales-chart {
+  width: 100%;
+  padding: 8px 2px 2px;
+}
+
+.admin-sales-chart-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.admin-sales-chart-summary > div { display: grid; gap: 3px; }
+.admin-sales-chart-summary > div > span { color: #64748b; font-size: 11px; font-weight: 700; letter-spacing: .06em; }
+.admin-sales-chart-summary > div > strong { color: #0f172a; font-size: 25px; line-height: 1.2; }
+
+.admin-sales-chart-scroll {
+  position: relative;
+  width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #94a3b8 #f1f5f9;
+}
+
+.admin-sales-chart-scroll:focus-visible { outline: 2px solid #2563eb; outline-offset: 3px; border-radius: 6px; }
+.admin-sales-chart-plot { position: relative; display: flex; align-items: stretch; gap: 10px; min-width: max-content; height: 220px; padding: 8px 4px 0; }
+.admin-sales-chart-plot.is-today { min-width: 100%; }
+.admin-sales-chart-grid { position: absolute; inset: 8px 4px 30px; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
+.admin-sales-chart-grid i { display: block; border-top: 1px dashed #e2e8f0; }
+.admin-sales-chart-day { position: relative; z-index: 1; display: flex; flex: 0 0 66px; min-width: 0; flex-direction: column; align-items: center; justify-content: flex-end; }
+.admin-sales-chart-plot.is-today .admin-sales-chart-day { flex: 1 0 66px; }
+.admin-sales-chart-bar-wrap { display: flex; width: 100%; height: 100%; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 4px; }
+.admin-sales-chart-value { min-height: 17px; margin-bottom: 5px; color: #64748b; font-size: 10px; font-weight: 600; white-space: nowrap; }
+.admin-sales-chart-bar { width: min(34px, 70%); min-height: 4px; border-radius: 5px 5px 2px 2px; background: linear-gradient(180deg, #34d399, #0d9488); transition: height .2s ease; }
+.admin-sales-chart-bar.is-empty { min-height: 2px; background: #e2e8f0; }
+.admin-sales-chart-label { height: 22px; padding-top: 5px; color: #64748b; font-size: 10px; font-weight: 600; white-space: nowrap; }
+.admin-sales-chart-hint { margin: 5px 0 0; color: #94a3b8; font-size: 11px; text-align: right; }
+
+/* Dashboard shortcuts replace the old full-height data tables. */
+.branch-admin-page .branch-admin-content.is-dashboard .branch-summary-4grid .stat-card-redesign { min-height: 64px; padding: 7px 10px; }
+.branch-admin-page .branch-admin-content.is-dashboard .branch-grid:not(.three) { margin-bottom: 10px; }
+.branch-admin-page .branch-admin-content.is-dashboard .branch-panel { margin-bottom: 0; }
+.branch-admin-page .branch-admin-content.is-dashboard .admin-sales-chart-plot { height: 142px; }
+.branch-admin-page .branch-admin-content.is-dashboard .top-meds-list { gap: 5px; }
+.branch-admin-page .branch-admin-content.is-dashboard .top-med-item { padding: 5px 9px; border-radius: 9px; }
+.branch-admin-page .branch-admin-content.is-dashboard .med-rank { width: 26px; height: 26px; flex-basis: 26px; }
+
+.admin-quick-actions { margin: 0 0 4px; }
+.admin-quick-actions > h2 { margin: 0 0 10px; color: var(--pms-text, #0f172a); font-size: 20px; font-weight: 800; line-height: 1.2; }
+.admin-quick-actions-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.admin-quick-action {
+  display: flex;
+  min-width: 0;
+  min-height: 62px;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border: 1px solid color-mix(in srgb, var(--pms-accent, #b53668) 18%, #fff);
+  border-radius: 15px;
+  background: var(--pms-surface, #fff);
+  color: var(--pms-text, #0f172a);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease, background .16s ease;
+}
+.admin-quick-action:hover { border-color: var(--pms-accent, #b53668); box-shadow: 0 5px 14px color-mix(in srgb, var(--pms-accent, #b53668) 13%, transparent); background: color-mix(in srgb, var(--pms-accent, #b53668) 3%, #fff); transform: translateY(-1px); }
+.admin-quick-action:focus-visible { outline: 2px solid var(--pms-accent, #0d9488); outline-offset: 2px; }
+.admin-quick-action-icon { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border-radius: 9px; background: color-mix(in srgb, var(--pms-accent, #b53668) 12%, #fff); color: var(--pms-accent-strong, #842146); font-size: 21px; font-weight: 700; line-height: 1; }
+.admin-quick-action-copy { display: grid; min-width: 0; gap: 2px; }
+.admin-quick-action-copy strong { overflow: hidden; color: var(--pms-text, #3b2030); font-size: 13px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+.admin-quick-action-copy small { overflow: hidden; color: var(--pms-muted, #806879); font-size: 10px; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
+.admin-quick-action-arrow { margin-left: auto; color: var(--pms-accent-strong, #842146); font-size: 17px; }
+
+@media (min-width: 901px) {
+  .branch-admin-page .branch-admin-content.is-dashboard { padding-top: 8px !important; padding-bottom: 8px !important; }
+  .branch-admin-page:not(.pharmacist-page) .branch-admin-content.is-dashboard > .dashboard-greeting-card { margin-top: 0; margin-bottom: 8px; }
+  .branch-admin-page .branch-admin-content.is-dashboard .branch-summary-4grid { margin-bottom: 8px; }
+  .branch-admin-page .branch-admin-content.is-dashboard .branch-grid:not(.three) { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
+  .branch-admin-page .branch-admin-content.is-dashboard .branch-grid:not(.three) > .branch-panel { height: 320px; min-height: 0; overflow: hidden; }
+  .branch-admin-page .branch-admin-content.is-dashboard .analytics-card-body { min-height: 0; }
+  .branch-admin-page .branch-admin-content.is-dashboard .branch-panel-heading { margin-bottom: 8px; padding-bottom: 7px; }
+}
+
+@media (max-width: 1200px) {
+  .admin-quick-actions-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .admin-quick-actions-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .admin-quick-actions-grid { grid-template-columns: 1fr; }
+}
+
 .analytics-empty-state {
   display: flex;
   flex-direction: column;

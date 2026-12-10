@@ -13,19 +13,28 @@
 }
 
 .subscription-plans-main {
+  width: 100%;
+  min-width: 0;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  padding: 0 28px 48px;
+  padding: 0 20px 32px;
   overflow-y: auto;
 }
 
 .sub-plans-content {
   width: 100%;
-  max-width: 1320px;
+  max-width: 1440px;
+  min-width: 0;
   margin: 0 auto;
   padding: 0 28px 48px;
   box-sizing: border-box;
+}
+
+/* Match the standard inset used by the other Super Admin screens. */
+[data-pms-theme] .subscription-plans-shell .subscription-plans-main {
+  padding-left: 20px !important;
+  padding-right: 20px !important;
 }
 
 /* Header */
@@ -113,16 +122,17 @@
 /* KPI Summary Cards */
 .sub-plans-stats {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
   margin-bottom: 24px;
 }
 
 .sub-stat-card {
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 18px 20px;
+  gap: 12px;
+  padding: 15px 16px;
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 14px;
@@ -136,9 +146,9 @@
 }
 
 .sub-stat-icon {
-  width: 44px;
-  height: 44px;
-  flex: 0 0 44px;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
   border-radius: 12px;
   display: grid;
   place-items: center;
@@ -153,7 +163,7 @@
 
 .sub-stat-info strong {
   display: block;
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 800;
   color: #0f172a;
   line-height: 1.2;
@@ -235,15 +245,17 @@
 .sub-plans-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 24px;
+  gap: 18px;
   align-items: stretch;
+  min-width: 0;
 }
 
 .sub-plan-card {
   position: relative;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  padding: 32px 26px 22px;
+  padding: 28px 22px 20px;
   background: #ffffff;
   border: 1.5px solid #e2e8f0;
   border-radius: 20px;
@@ -330,7 +342,7 @@
 }
 
 .sub-plan-price-row strong {
-  font-size: 36px;
+  font-size: 32px;
   font-weight: 800;
   color: #0f172a;
   letter-spacing: -0.03em;
@@ -830,8 +842,8 @@
 /* Responsive */
 @media (max-width: 1080px) {
   .sub-plans-grid {
-    grid-template-columns: 1fr;
-    max-width: 480px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: none;
     margin: 0 auto;
   }
   .sub-plans-stats {
@@ -839,10 +851,18 @@
   }
 }
 
-@media (max-width: 640px) {
-  .subscription-plans-main {
-    padding: 0 16px 36px;
+@media (max-width: 700px) {
+  .subscription-plans-main { padding: 0 14px 28px; }
+  [data-pms-theme] .subscription-plans-shell .subscription-plans-main {
+    padding-left: 14px !important;
+    padding-right: 14px !important;
   }
+  .sub-plans-grid { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .sub-plan-card { padding: 26px 20px 18px; }
+  .sub-plans-stats { gap: 10px; }
+}
+
+@media (max-width: 640px) {
   .sub-plans-stats {
     grid-template-columns: 1fr;
   }
@@ -952,7 +972,9 @@
 }
 
 .sub-req-status.approved,
-.sub-req-status.invited {
+.sub-req-status.invited,
+.sub-req-status.paid,
+.sub-req-status.active {
   background: #dcfce7;
   color: #166534;
 }
