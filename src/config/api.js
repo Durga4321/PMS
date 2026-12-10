@@ -4451,6 +4451,22 @@ export const exportSuperAdminRevenuePdf = async (paramsOrRecords = {}) => {
 }
 export const getSuperAdminSettings = () => request('pharmacy-super-admin/settings')
 export const updateSuperAdminSettings = (payload) => request('pharmacy-super-admin/settings', { method: 'PUT', body: JSON.stringify(apiPayload({ ...payload, isEnabled: payload.isEnabled ?? payload.IsEnabled ?? String(payload.status || '').toLowerCase() !== 'disabled' })) })
+export const uploadSuperAdminLogo = (blob, fileName = 'logo.png', options = {}) => {
+  const formData = new FormData()
+  formData.append('file', blob, fileName)
+  return request('pharmacy-super-admin/settings/logo', {
+    authRole: 'superAdmin',
+    method: 'POST',
+    body: formData,
+    ...options,
+  })
+}
+export const deleteSuperAdminLogo = (options = {}) =>
+  request('pharmacy-super-admin/settings/logo', {
+    authRole: 'superAdmin',
+    method: 'DELETE',
+    ...options,
+  })
 export const listSuperAdminRoles = async (params = {}) => {
   const response = await listPharmacyAdmins(params)
   const admins = Array.isArray(response) ? response : response?.data?.admins || response?.admins || response?.data || response?.items || []

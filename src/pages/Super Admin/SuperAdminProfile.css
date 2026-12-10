@@ -2416,17 +2416,18 @@
 
 .profile-info-grid {
   display: grid !important;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-  gap: 14px !important;
+  grid-template-columns: 1fr !important;
+  gap: 10px !important;
 }
 
 .profile-info-card {
   min-width: 0 !important;
   min-height: auto !important;
   display: flex !important;
-  flex-direction: column !important;
-  gap: 10px !important;
-  padding: 16px 18px !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 14px !important;
+  padding: 14px 16px !important;
   box-sizing: border-box !important;
   border-radius: 14px !important;
   background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%) !important;
@@ -2436,8 +2437,9 @@
 }
 
 .profile-card-instrument-badge {
-  width: 38px !important;
-  height: 38px !important;
+  width: 40px !important;
+  height: 40px !important;
+  flex: 0 0 40px !important;
   border-radius: 11px !important;
   display: flex !important;
   align-items: center !important;

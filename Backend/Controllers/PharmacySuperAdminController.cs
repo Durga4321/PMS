@@ -1121,6 +1121,18 @@ public class PharmacySuperAdminController : ControllerBase
 
                 settings.ConfigurationNotes,
 
+                HasCustomLogo = settings.LogoData != null && settings.LogoData.Length > 0,
+
+                LogoFileName = settings.LogoFileName,
+
+                LogoContentType = settings.LogoContentType,
+
+                LogoUpdatedAt = settings.LogoUpdatedAt,
+
+                LogoUrl = settings.LogoData != null && settings.LogoData.Length > 0
+                    ? $"/api/public/branding/logo?v={settings.LogoUpdatedAt?.Ticks ?? settings.UpdatedAt.Ticks}"
+                    : null,
+
                 settings.UpdatedAt,
 
                 settings.UpdatedByUserId
@@ -1234,6 +1246,133 @@ public class PharmacySuperAdminController : ControllerBase
                 settings.ConfigurationNotes
             }
         });
+    }
+
+    // ============================================================
+    // APPLICATION BRANDING LOGO
+    // POST   /api/pharmacy-super-admin/settings/logo
+    // DELETE /api/pharmacy-super-admin/settings/logo
+    // GET    /api/public/branding/logo  (AllowAnonymous)
+    // ============================================================
+
+    [HttpPost("settings/logo")]
+    [RequestSizeLimit(2 * 1024 * 1024 + 16 * 1024)]
+    public async Task<IActionResult> UploadLogo(IFormFile? file, CancellationToken cancellationToken)
+    {
+        if (file == null || file.Length == 0)
+            return BadRequest(new { Success = false, Message = "Please select a logo image to upload." });
+
+        const long maxLogoBytes = 2 * 1024 * 1024;
+        if (file.Length > maxLogoBytes)
+            return BadRequest(new { Success = false, Message = "Logo file must be 2 MB or smaller." });
+
+        using var ms = new MemoryStream((int)file.Length);
+        await file.CopyToAsync(ms, cancellationToken);
+        var bytes = ms.ToArray();
+
+        var detectedMime = DetectLogoMime(bytes);
+        if (detectedMime is null)
+        {
+            return BadRequest(new
+            {
+                Success = false,
+                Message = "Unsupported or invalid image file. Supported formats: PNG, JPG, JPEG, WEBP, SVG."
+            });
+        }
+
+        var now = DateTime.UtcNow;
+        var settings = await _db.PharmacySystemSettings.OrderBy(x => x.Id).FirstOrDefaultAsync(cancellationToken);
+        if (settings == null)
+        {
+            settings = new PharmacySystemSetting();
+            _db.PharmacySystemSettings.Add(settings);
+        }
+
+        var safeFileName = Path.GetFileName(file.FileName ?? "logo");
+        if (safeFileName.Length > 255) safeFileName = safeFileName[..255];
+
+        settings.LogoData = bytes;
+        settings.LogoContentType = detectedMime;
+        settings.LogoFileName = safeFileName;
+        settings.LogoUpdatedAt = now;
+        settings.UpdatedAt = now;
+        settings.UpdatedByUserId = CurrentUserId();
+
+        AddAudit("Update Application Logo", $"Pharmacy Super Admin updated application logo ({safeFileName})");
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Ok(new
+        {
+            Success = true,
+            Message = "Application logo saved successfully.",
+            FileName = settings.LogoFileName,
+            MimeType = settings.LogoContentType,
+            Size = bytes.Length,
+            UpdatedAt = now,
+            LogoUrl = $"/api/public/branding/logo?v={now.Ticks}"
+        });
+    }
+
+    [HttpDelete("settings/logo")]
+    public async Task<IActionResult> RemoveLogo(CancellationToken cancellationToken)
+    {
+        var settings = await _db.PharmacySystemSettings.OrderBy(x => x.Id).FirstOrDefaultAsync(cancellationToken);
+        if (settings != null && (settings.LogoData != null || settings.LogoFileName != null))
+        {
+            settings.LogoData = null;
+            settings.LogoContentType = null;
+            settings.LogoFileName = null;
+            settings.LogoUpdatedAt = null;
+            settings.UpdatedAt = DateTime.UtcNow;
+            settings.UpdatedByUserId = CurrentUserId();
+
+            AddAudit("Remove Application Logo", "Pharmacy Super Admin removed custom application logo");
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+
+        return Ok(new { Success = true, Message = "Application logo removed." });
+    }
+
+    [AllowAnonymous]
+    [HttpGet("/api/public/branding/logo")]
+    public async Task<IActionResult> GetPublicBrandingLogo(CancellationToken cancellationToken)
+    {
+        var logo = await _db.PharmacySystemSettings.AsNoTracking()
+            .OrderBy(x => x.Id)
+            .Select(x => new { x.LogoData, x.LogoContentType, x.LogoFileName, x.LogoUpdatedAt })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (logo?.LogoData == null || logo.LogoData.Length == 0 || string.IsNullOrWhiteSpace(logo.LogoContentType))
+            return NotFound();
+
+        Response.Headers.CacheControl = "public, max-age=300";
+        Response.Headers.XContentTypeOptions = "nosniff";
+        return File(logo.LogoData, logo.LogoContentType);
+    }
+
+    private static string? DetectLogoMime(byte[] bytes)
+    {
+        if (bytes.Length >= 8 &&
+            bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47 &&
+            bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A)
+            return "image/png";
+
+        if (bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF)
+            return "image/jpeg";
+
+        if (bytes.Length >= 12 &&
+            bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46 &&
+            bytes[8] == 0x57 && bytes[9] == 0x45 && bytes[10] == 0x42 && bytes[11] == 0x50)
+            return "image/webp";
+
+        var sampleLen = Math.Min(bytes.Length, 4096);
+        var text = System.Text.Encoding.UTF8.GetString(bytes, 0, sampleLen).TrimStart('\uFEFF').TrimStart();
+        if (text.Contains("<svg", StringComparison.OrdinalIgnoreCase) &&
+            !text.Contains("<script", StringComparison.OrdinalIgnoreCase) &&
+            !text.Contains("javascript:", StringComparison.OrdinalIgnoreCase))
+            return "image/svg+xml";
+
+        return null;
     }
 
     // ============================================================

@@ -1121,7 +1121,8 @@ b.Property<int>("PatientId")
 
                     b.Property<string>("PaymentStatus")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
 
                     b.Property<int>("PharmacyId")
                         .HasColumnType("int");
@@ -1136,6 +1137,9 @@ b.Property<int>("PatientId")
                     b.HasKey("Id");
 
                     b.HasIndex("PrescriptionId");
+
+                    b.HasIndex("PharmacyId", "BranchId", "PaymentStatus", "BillDate")
+                        .HasDatabaseName("IX_PharmacyBills_PharmacyId_BranchId_PaymentStatus_BillDate");
 
                     b.ToTable("PharmacyBills");
                 });
@@ -1546,6 +1550,20 @@ b.Property<string>("Notes")
 
                     b.Property<bool>("IsEnabled")
                         .HasColumnType("bit");
+
+                    b.Property<string>("LogoContentType")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<byte[]>("LogoData")
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<string>("LogoFileName")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<DateTime?>("LogoUpdatedAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<string>("Timezone")
                         .IsRequired()
