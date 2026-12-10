@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using AuthDemo.Helpers;
+using AuthDemo.Services;
 using AuthDemo.Services.Interfaces;
 using System.Security.Claims;
 
@@ -22,6 +23,7 @@ public class PharmacySuperAdminController : ControllerBase
     private readonly AppDbContext _db;
     private readonly IEmailService _emailService;
     private readonly IConfiguration _configuration;
+    private readonly PmsCashfreeSupport _cashfreeSupport;
 
     // Pharmacy Admin sidebar modules. Super Admin grants View/Create/Edit/Delete
     // only against these modules; no hidden/internal API module names are exposed.
@@ -31,11 +33,13 @@ public class PharmacySuperAdminController : ControllerBase
     public PharmacySuperAdminController(
         AppDbContext db,
         IEmailService emailService,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        PmsCashfreeSupport cashfreeSupport)
     {
         _db = db;
         _emailService = emailService;
         _configuration = configuration;
+        _cashfreeSupport = cashfreeSupport;
     }
 
     // ============================================================
@@ -1348,6 +1352,174 @@ public class PharmacySuperAdminController : ControllerBase
         Response.Headers.CacheControl = "public, max-age=300";
         Response.Headers.XContentTypeOptions = "nosniff";
         return File(logo.LogoData, logo.LogoContentType);
+    }
+
+    // ============================================================
+    // PLATFORM CASHFREE PAYMENT PROFILE (PharmacyId = 0, BranchId = 0)
+    // GET /api/pharmacy-super-admin/settings/payment
+    // PUT /api/pharmacy-super-admin/settings/payment
+    // ============================================================
+
+    public sealed record PlatformPaymentSettingsDto(
+        string? MerchantName,
+        string Environment,
+        string KeyId,
+        string? KeySecret,
+        string? WebhookSecret);
+
+    [HttpGet("settings/payment")]
+    public async Task<IActionResult> GetPlatformPaymentSettings(CancellationToken cancellationToken)
+    {
+        var profile = await _db.BranchGatewaySettings.AsNoTracking()
+            .FirstOrDefaultAsync(
+                x => x.PharmacyId == PharmacySubscriptionCashfree.PlatformPharmacyId &&
+                     x.BranchId == PharmacySubscriptionCashfree.PlatformActiveBranchId,
+                cancellationToken);
+
+        if (profile == null)
+        {
+            var cfgAppId = _configuration["SubscriptionCashfree:AppId"] ?? "";
+            var cfgEnv = _configuration["SubscriptionCashfree:Environment"] ?? "Test";
+            var hasCfgSecret = !string.IsNullOrWhiteSpace(_configuration["SubscriptionCashfree:SecretKey"]);
+
+            return Ok(new
+            {
+                Success = true,
+                Settings = new
+                {
+                    MerchantName = "Platform Subscriptions",
+                    Environment = cfgEnv,
+                    KeyId = cfgAppId,
+                    HasKeySecret = hasCfgSecret,
+                    HasWebhookSecret = hasCfgSecret,
+                    Source = !string.IsNullOrWhiteSpace(cfgAppId) && hasCfgSecret ? "Configuration" : "Unconfigured"
+                }
+            });
+        }
+
+        return Ok(new
+        {
+            Success = true,
+            Settings = new
+            {
+                profile.Id,
+                profile.MerchantName,
+                profile.Environment,
+                profile.KeyId,
+                HasKeySecret = !string.IsNullOrWhiteSpace(profile.EncryptedKeySecret),
+                HasWebhookSecret = !string.IsNullOrWhiteSpace(profile.EncryptedWebhookSecret),
+                profile.UpdatedAt,
+                Source = "Database"
+            }
+        });
+    }
+
+    [HttpPut("settings/payment")]
+    public async Task<IActionResult> SavePlatformPaymentSettings(
+        [FromBody] PlatformPaymentSettingsDto dto,
+        CancellationToken cancellationToken)
+    {
+        var env = (dto.Environment ?? "Test").Trim();
+        if (env is not ("Test" or "Live"))
+            return BadRequest(new { Success = false, Message = "Environment must be 'Test' or 'Live'." });
+
+        var keyId = (dto.KeyId ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(keyId))
+            return BadRequest(new { Success = false, Message = "Cashfree App ID / KeyId is required." });
+
+        var existing = await _db.BranchGatewaySettings.FirstOrDefaultAsync(
+            x => x.PharmacyId == PharmacySubscriptionCashfree.PlatformPharmacyId &&
+                 x.BranchId == PharmacySubscriptionCashfree.PlatformActiveBranchId,
+            cancellationToken);
+
+        if (existing == null && string.IsNullOrWhiteSpace(dto.KeySecret))
+            return BadRequest(new { Success = false, Message = "Cashfree Secret Key is required for initial setup." });
+
+        var now = DateTime.UtcNow;
+        var encryptedSecret = !string.IsNullOrWhiteSpace(dto.KeySecret)
+            ? _cashfreeSupport.Encrypt(dto.KeySecret.Trim())
+            : existing!.EncryptedKeySecret;
+        var encryptedWebhook = !string.IsNullOrWhiteSpace(dto.WebhookSecret)
+            ? _cashfreeSupport.Encrypt(dto.WebhookSecret.Trim())
+            : (!string.IsNullOrWhiteSpace(dto.KeySecret)
+                ? encryptedSecret
+                : existing!.EncryptedWebhookSecret);
+
+        // Rotate safely: archive previous active credentials under a negative BranchId
+        // so open/pending orders tied to existing.Id still verify against their original key.
+        var credentialsChanged = existing != null && (
+            !string.Equals(existing.KeyId, keyId, StringComparison.Ordinal) ||
+            !string.Equals(existing.Environment, env, StringComparison.Ordinal) ||
+            !string.IsNullOrWhiteSpace(dto.KeySecret) ||
+            !string.IsNullOrWhiteSpace(dto.WebhookSecret));
+
+        if (existing != null && credentialsChanged)
+        {
+            var archived = new BranchGatewaySettings
+            {
+                PharmacyId = PharmacySubscriptionCashfree.PlatformPharmacyId,
+                BranchId = -existing.Id,
+                MerchantName = existing.MerchantName,
+                Environment = existing.Environment,
+                KeyId = existing.KeyId,
+                EncryptedKeySecret = existing.EncryptedKeySecret,
+                EncryptedWebhookSecret = existing.EncryptedWebhookSecret,
+                WebhookRoutingKey = Guid.NewGuid().ToString("N"),
+                UpdatedAt = existing.UpdatedAt
+            };
+            _db.BranchGatewaySettings.Add(archived);
+            await _db.SaveChangesAsync(cancellationToken);
+
+            // Re-point open/unpaid subscription requests to the archived credential snapshot
+            // so pending checkouts continue verifying with the exact key that created them.
+            await _db.PharmacySubscriptionRequests
+                .Where(r => r.GatewaySettingsId == existing.Id && r.Status == "AwaitingPayment")
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.GatewaySettingsId, archived.Id), cancellationToken);
+        }
+
+        if (existing == null)
+        {
+            existing = new BranchGatewaySettings
+            {
+                PharmacyId = PharmacySubscriptionCashfree.PlatformPharmacyId,
+                BranchId = PharmacySubscriptionCashfree.PlatformActiveBranchId,
+                MerchantName = string.IsNullOrWhiteSpace(dto.MerchantName) ? "Platform Subscriptions" : dto.MerchantName.Trim(),
+                Environment = env,
+                KeyId = keyId,
+                EncryptedKeySecret = encryptedSecret,
+                EncryptedWebhookSecret = encryptedWebhook,
+                UpdatedAt = now
+            };
+            _db.BranchGatewaySettings.Add(existing);
+        }
+        else
+        {
+            existing.MerchantName = string.IsNullOrWhiteSpace(dto.MerchantName) ? existing.MerchantName : dto.MerchantName.Trim();
+            existing.Environment = env;
+            existing.KeyId = keyId;
+            existing.EncryptedKeySecret = encryptedSecret;
+            existing.EncryptedWebhookSecret = encryptedWebhook;
+            existing.UpdatedAt = now;
+        }
+
+        AddAudit("Update Platform Payment Settings", $"Pharmacy Super Admin updated platform Cashfree profile ({env})");
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Ok(new
+        {
+            Success = true,
+            Message = "Platform Cashfree settings saved successfully.",
+            Settings = new
+            {
+                existing.Id,
+                existing.MerchantName,
+                existing.Environment,
+                existing.KeyId,
+                HasKeySecret = true,
+                HasWebhookSecret = true,
+                existing.UpdatedAt
+            }
+        });
     }
 
     private static string? DetectLogoMime(byte[] bytes)

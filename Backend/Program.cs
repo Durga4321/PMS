@@ -103,6 +103,7 @@ builder.Services.AddScoped<PmsCashfreeSupport>();
 builder.Services.AddHttpClient("PmsCashfree", client => client.Timeout = TimeSpan.FromSeconds(20));
 builder.Services.AddScoped<PharmacySubscriptionCashfree>();
 builder.Services.AddScoped<PharmacySubscriptionProvisioningService>();
+builder.Services.AddHostedService<PharmacySubscriptionEmailWorker>();
 
 // =====================================================
 // CONTROLLERS

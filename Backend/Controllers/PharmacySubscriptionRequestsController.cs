@@ -28,7 +28,32 @@ public sealed class PharmacySubscriptionRequestsController(
         var total = await query.CountAsync(ct);
         var items = await query.OrderByDescending(x => x.Id)
             .Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(x => new { x.Id, x.PlanName, x.PharmacyName, x.FullName, x.Email, x.Status, x.CreatedAt })
+            .Select(x => new
+            {
+                x.Id,
+                x.PlanId,
+                x.PlanName,
+                x.QuotedAmountPaise,
+                QuotedAmountInr = x.QuotedAmountPaise / 100m,
+                Currency = "INR",
+                x.BillingIntervalMonths,
+                x.BranchLimit,
+                x.FullName,
+                x.PharmacyName,
+                x.Email,
+                x.Phone,
+                x.City,
+                x.BranchCount,
+                x.Status,
+                x.CreatedAt,
+                x.PaidAt,
+                x.PaymentReference,
+                x.CashfreePaymentLinkId,
+                x.PharmacyId,
+                x.AdminId,
+                x.ActivatedAt,
+                x.ExpiresAt
+            })
             .ToListAsync(ct);
         return Ok(new { items, total, page, pageSize });
     }
@@ -147,14 +172,17 @@ public sealed class PharmacySubscriptionRequestsController(
     [HttpPost(PharmacySubscriptionCashfree.WebhookPath)]
     public async Task<IActionResult> PaymentWebhook(CancellationToken ct)
     {
-        if (!gateway.IsOrderGatewayConfigured)
+        if (!await gateway.IsOrderGatewayConfiguredAsync(ct))
             return StatusCode(503);
 
         using var body = new MemoryStream();
         await Request.Body.CopyToAsync(body, ct);
         var raw = body.ToArray();
-        if (!PmsCashfreeSupport.VerifyWebhook(raw, Request.Headers["x-webhook-timestamp"].ToString(),
-            Request.Headers["x-webhook-signature"].ToString(), gateway.Secret!))
+        if (!await gateway.VerifyWebhookSignatureAsync(
+            raw,
+            Request.Headers["x-webhook-timestamp"].ToString(),
+            Request.Headers["x-webhook-signature"].ToString(),
+            ct))
             return Unauthorized();
 
         string? orderId = null;
@@ -177,7 +205,7 @@ public sealed class PharmacySubscriptionRequestsController(
             if (checkoutRequest is null)
                 return Ok();
 
-            var cashfreeOrder = await gateway.FindOrderAsync(orderId, ct);
+            var cashfreeOrder = await gateway.FindOrderAsync(checkoutRequest, ct);
             if (cashfreeOrder is null ||
                 !cashfreeOrder.Matches(orderId, checkoutRequest.QuotedAmountPaise / 100m) ||
                 !string.Equals(cashfreeOrder.Status, "PAID", StringComparison.OrdinalIgnoreCase))
