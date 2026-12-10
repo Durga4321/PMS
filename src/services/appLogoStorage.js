@@ -1,3 +1,5 @@
+import { apiUrl, authTokenFor, deleteSuperAdminLogo, uploadSuperAdminLogo } from '../config/api'
+
 const LOGO_DB_NAME = 'pms-branding-storage'
 const LOGO_STORE_NAME = 'assets'
 const LOGO_RECORD_KEY = 'app-logo'
@@ -486,20 +488,69 @@ export async function saveAppLogo(preparedLogo) {
   }
   writeStoredLogoMeta(meta)
   broadcastLogoChange(meta)
+
+  try {
+    if (authTokenFor('pharmacy-super-admin/settings/logo', 'superAdmin')) {
+      await uploadSuperAdminLogo(preparedLogo.blob, preparedLogo.fileName || 'logo.png')
+    }
+  } catch {
+    // Keep local persistence if backend is unreachable or offline.
+  }
+
   return record
 }
 
 export async function loadAppLogo() {
   try {
     const record = await runLogoTransaction('readonly', (store) => store.get(LOGO_RECORD_KEY))
-    if (!record || !record.blob) {
-      if (readStoredLogoMeta()) writeStoredLogoMeta(null)
-      return null
+    if (record && record.blob) {
+      return record
     }
-    return record
   } catch {
-    return null
+    // Fall through to remote fetch.
   }
+
+  if (typeof fetch === 'function') {
+    try {
+      const response = await fetch(apiUrl('public/branding/logo'), {
+        headers: { 'ngrok-skip-browser-warning': 'true' },
+      })
+      if (response.ok) {
+        const blob = await response.blob()
+        if (blob && blob.size > 0) {
+          const updatedAt = new Date().toISOString()
+          const remoteRecord = {
+            key: LOGO_RECORD_KEY,
+            blob,
+            fileName: 'custom-logo',
+            mimeType: blob.type || response.headers.get('content-type') || 'image/png',
+            size: blob.size,
+            width: 0,
+            height: 0,
+            updatedAt,
+          }
+          try {
+            await runLogoTransaction('readwrite', (store) => store.put(remoteRecord))
+          } catch { /* ignore IndexedDB cache write errors */ }
+          writeStoredLogoMeta({
+            hasCustomLogo: true,
+            fileName: remoteRecord.fileName,
+            mimeType: remoteRecord.mimeType,
+            size: remoteRecord.size,
+            width: 0,
+            height: 0,
+            updatedAt,
+          })
+          return remoteRecord
+        }
+      }
+    } catch {
+      // Ignore network errors when backend has no custom logo or is offline.
+    }
+  }
+
+  if (readStoredLogoMeta()) writeStoredLogoMeta(null)
+  return null
 }
 
 export async function removeAppLogo() {
@@ -510,4 +561,12 @@ export async function removeAppLogo() {
   }
   writeStoredLogoMeta(null)
   broadcastLogoChange(null)
+
+  try {
+    if (authTokenFor('pharmacy-super-admin/settings/logo', 'superAdmin')) {
+      await deleteSuperAdminLogo()
+    }
+  } catch {
+    // Keep local removal if backend is unreachable or offline.
+  }
 }

@@ -1020,6 +1020,14 @@ public DbSet<Branch> Branches { get; set; }
             .Property(x => x.GrandTotal)
             .HasPrecision(18, 2);
 
+        modelBuilder.Entity<PharmacyBill>()
+            .Property(x => x.PaymentStatus)
+            .HasMaxLength(32);
+
+        modelBuilder.Entity<PharmacyBill>()
+            .HasIndex(x => new { x.PharmacyId, x.BranchId, x.PaymentStatus, x.BillDate })
+            .HasDatabaseName("IX_PharmacyBills_PharmacyId_BranchId_PaymentStatus_BillDate");
+
         // =================================================
         // PHARMACY BILL ITEM
         // =================================================
