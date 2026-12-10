@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { adminNavigation } from './adminNavigation'
 import { hasPermission, readAdminPermissions } from '../../config/permissions'
 import { useNotificationCount } from '../../services/notificationManager'
+import PmsBrandLogo from '../../components/PmsBrandLogo'
 import './AdminSidebar.css'
 
 const AdminSidebarUnreadBadge = memo(function AdminSidebarUnreadBadge() {
@@ -20,7 +21,7 @@ function getStoredAppName() {
       const parsed = JSON.parse(raw)
       if (parsed.appName) return parsed.appName
     }
-  } catch {}
+  } catch { /* ignore storage errors */ }
   return ''
 }
 
@@ -34,11 +35,11 @@ function getStoredPharmacyTitle() {
     if (user?.pharmacyId && user?.pharmacyName) {
       return user.pharmacyName
     }
-  } catch {}
+  } catch { /* ignore storage errors */ }
   return ''
 }
 
-function AdminSidebar({ activeLabel, hospitalName = 'PMS', branchName = 'Admin Console', adminName = 'Admin' }) {
+function AdminSidebar({ activeLabel, hospitalName = 'PMS', branchName = 'Admin Console' }) {
   const navigate = useNavigate()
   const location = useLocation()
   const [appName, setAppName] = useState(getStoredAppName)
@@ -106,11 +107,7 @@ function AdminSidebar({ activeLabel, hospitalName = 'PMS', branchName = 'Admin C
     <aside className="branch-admin-sidebar" aria-label="Admin navigation">
       {/* Brand Header */}
       <div className="branch-admin-brand" onClick={() => navigate('/admin/dashboard')} role="button" tabIndex={0}>
-        <span className="branch-admin-brand-mark">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
-          </svg>
-        </span>
+        <PmsBrandLogo className="branch-admin-brand-mark" alt={`${appName || hospitalName || 'PMS'} logo`} />
         <div className="branch-admin-brand-copy">
           <strong>{appName || hospitalName || 'PMS'}</strong>
           <small title={currentPharmacyName || branchName || undefined}>Admin Console</small>

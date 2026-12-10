@@ -86,25 +86,61 @@
 }
 
 .pm-button:disabled {
-  opacity: 0.55;
+  opacity: 0.58;
   cursor: not-allowed;
 }
 
-.pm-button:hover:not(:disabled) {
+.pm-button:not(.pm-primary):hover:not(:disabled) {
   background: color-mix(in srgb, var(--pms-accent, #0f9290) 8%, var(--pms-surface, #ffffff));
   border-color: var(--pms-accent, #0f9290);
 }
 
-.pm-button.pm-primary {
-  background: var(--pms-gradient, linear-gradient(135deg, #0f9290, #007a78));
+.pm-payments .pm-button.pm-primary {
+  background: var(--pms-gradient, linear-gradient(135deg, #0bb5aa, #007d79));
   color: #ffffff;
   border-color: transparent;
-  box-shadow: 0 2px 6px rgba(15, 146, 144, 0.25);
+  font-size: 13.5px;
+  font-weight: 700;
+  min-height: 44px;
+  padding: 11px 20px;
+  border-radius: 10px;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--pms-accent, #0f9290) 26%, transparent);
 }
 
-.pm-button.pm-primary:hover:not(:disabled) {
-  opacity: 0.94;
-  box-shadow: 0 4px 10px rgba(15, 146, 144, 0.35);
+.pm-payments .pm-button.pm-primary:hover:not(:disabled) {
+  background: var(--pms-gradient, linear-gradient(135deg, #0bb5aa, #007d79));
+  color: #ffffff;
+  border-color: transparent;
+  filter: brightness(0.94);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--pms-accent, #0f9290) 34%, transparent);
+}
+
+.pm-payments .pm-button.pm-primary:active:not(:disabled) {
+  background: var(--pms-gradient, linear-gradient(135deg, #0bb5aa, #007d79));
+  color: #ffffff;
+  transform: translateY(0);
+  filter: brightness(0.9);
+}
+
+.pm-payments .pm-button.pm-primary:focus-visible {
+  outline: 2px solid var(--pms-accent, #0f9290);
+  outline-offset: 2px;
+}
+
+.pm-payments .pm-button.pm-primary:disabled {
+  background: var(--pms-gradient, linear-gradient(135deg, #0bb5aa, #007d79));
+  color: #ffffff;
+  opacity: 0.55;
+  filter: grayscale(20%);
+  box-shadow: none;
+  transform: none;
+  cursor: not-allowed;
+}
+
+.pm-form-grid .pm-cash-confirm-btn {
+  width: 100%;
+  margin-top: 2px;
 }
 
 .pm-card {

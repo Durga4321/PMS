@@ -1,0 +1,39 @@
+.super-admin-brand-mark.has-custom-logo,
+.branch-admin-brand-mark.has-custom-logo,
+:is(.super-admin-shell, .admins-page-shell, .profile-super-admin-shell).sidebar-collapsed .super-admin-brand-mark.has-custom-logo,
+.branch-admin-page.sidebar-collapsed .branch-admin-brand-mark.has-custom-logo,
+.pharmacist-page.sidebar-collapsed .branch-admin-brand-mark.has-custom-logo,
+[data-pms-theme] .super-admin-sidebar .super-admin-brand-mark.has-custom-logo,
+[data-pms-theme] .branch-admin-sidebar .branch-admin-brand-mark.has-custom-logo,
+[data-pms-theme] .pharmacist-sidebar .branch-admin-brand-mark.has-custom-logo {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: auto;
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: none !important;
+}
+
+.pms-brand-logo-img {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  display: block;
+  object-fit: contain;
+  border-radius: 4px;
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.14));
+}
+
+[data-pms-theme='dark'] .pms-brand-logo-img {
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
+}

@@ -59,8 +59,8 @@
 .branch-admin-brand {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 6px 8px 18px;
+  gap: 10px;
+  padding: 4px 4px 14px;
   border-bottom: 1px solid #dbeaf6;
   margin-bottom: 12px;
   cursor: pointer;
@@ -76,6 +76,11 @@
   box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
   display: grid;
   place-items: center;
+}
+
+.branch-admin-brand-copy {
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .branch-admin-brand-copy strong {
@@ -274,7 +279,7 @@
 
 /* Match the stable Super Admin sidebar geometry. */
 .branch-admin-sidebar { font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 14px; line-height: 1.4; }
-.branch-admin-sidebar .branch-admin-brand { flex: 0 0 48px; min-height: 48px; padding: 0 8px 8px; border-bottom-color: var(--pms-border); }
+.branch-admin-sidebar .branch-admin-brand { flex: 0 0 auto; min-height: 52px; padding: 0 4px 10px; border-bottom-color: var(--pms-border); }
 .branch-admin-sidebar .branch-admin-brand-copy small { line-height: 1.4; }
 .branch-admin-sidebar .branch-admin-nav { min-height: 0; }
 .branch-admin-sidebar .branch-admin-nav-link { height: 44px; flex: 0 0 44px; transition: background-color .16s ease, color .16s ease, box-shadow .16s ease; }

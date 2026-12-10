@@ -276,20 +276,193 @@ export function filterStrengthMatches(queryStr, availableStrengths = [], current
   return [...prefixMatches, ...containsMatches].slice(0, 10)
 }
 
+export function normalizePatientPhone(value) {
+  const digits = String(value ?? '').replace(/\D+/g, '')
+  return digits.length > 10 ? digits.slice(-10) : digits
+}
 
+export function normalizeDispensingPatient(item) {
+  if (!item || typeof item !== 'object') return null
+  const rawId =
+    item.publicPatientId ??
+    item.PublicPatientId ??
+    item.pharmacyPatientId ??
+    item.PharmacyPatientId ??
+    item.patientId ??
+    item.PatientId ??
+    item.id ??
+    item.Id
+  const idNum = Number(rawId)
+  if (!Number.isInteger(idNum) || idNum <= 0 || idNum > 2147483647) return null
+
+  const name = String(
+    item.patientName ??
+    item.PatientName ??
+    item.name ??
+    item.Name ??
+    item.fullName ??
+    item.FullName ??
+    ''
+  ).trim()
+  if (!name) return null
+
+  const rawPhone =
+    item.phoneNumber ??
+    item.PhoneNumber ??
+    item.patientPhone ??
+    item.PatientPhone ??
+    item.phone ??
+    item.Phone ??
+    item.mobileNumber ??
+    item.MobileNumber ??
+    item.mobile ??
+    ''
+  const phoneNumber = normalizePatientPhone(rawPhone)
+
+  const ageVal = item.patientAge ?? item.PatientAge ?? item.age ?? item.Age
+  const age = ageVal !== undefined && ageVal !== null && ageVal !== '' && Number.isFinite(Number(ageVal)) && Number(ageVal) >= 0
+    ? String(Math.trunc(Number(ageVal)))
+    : ''
+
+  const rawGender = String(item.patientGender ?? item.PatientGender ?? item.gender ?? item.Gender ?? '').trim()
+  const gender = rawGender && rawGender.toLowerCase() !== 'unknown' ? rawGender : ''
+
+  return {
+    id: String(idNum),
+    patientId: String(idNum),
+    name,
+    patientName: name,
+    phoneNumber,
+    patientPhone: phoneNumber,
+    age,
+    patientAge: age,
+    gender,
+    patientGender: gender,
+    patientCode: String(item.patientCode ?? item.PatientCode ?? '').trim(),
+  }
+}
+
+export function filterPatientMatches(queryStr, availablePatients = []) {
+  if (!Array.isArray(availablePatients) || availablePatients.length === 0) return []
+  const q = String(queryStr || '').trim().toLowerCase()
+  if (!q) return availablePatients.slice(0, 10)
+
+  const cleanIdQuery = q.replace(/^#/, '')
+  const exactOrPrefix = []
+  const contains = []
+
+  for (const patient of availablePatients) {
+    const pId = String(patient.id || patient.patientId || '').toLowerCase()
+    const pName = String(patient.name || patient.patientName || '').toLowerCase()
+    const pPhone = String(patient.phoneNumber || patient.patientPhone || '').toLowerCase()
+    const pCode = String(patient.patientCode || '').toLowerCase()
+
+    if (pId === cleanIdQuery || pName.startsWith(q) || (pPhone && pPhone.startsWith(q))) {
+      exactOrPrefix.push(patient)
+    } else if (
+      (cleanIdQuery && pId.includes(cleanIdQuery)) ||
+      pName.includes(q) ||
+      (pPhone && pPhone.includes(q)) ||
+      (pCode && pCode.includes(q))
+    ) {
+      contains.push(patient)
+    }
+  }
+
+  return [...exactOrPrefix, ...contains].slice(0, 10)
+}
+
+export function extractPublicPatientId(record, { allowGenericId = false } = {}) {
+  if (!record || typeof record !== 'object') return ''
+  const patientObj = record.patient && typeof record.patient === 'object' ? record.patient : {}
+  const hasExplicitPublicField = 'publicPatientId' in record || 'PublicPatientId' in record || 'pharmacyPatientId' in record || 'PharmacyPatientId' in record
+
+  const candidates = hasExplicitPublicField
+    ? [
+        record.publicPatientId,
+        record.PublicPatientId,
+        record.pharmacyPatientId,
+        record.PharmacyPatientId,
+        patientObj.publicPatientId,
+        patientObj.PublicPatientId,
+        patientObj.pharmacyPatientId,
+        patientObj.PharmacyPatientId,
+      ]
+    : [
+        record.publicPatientId,
+        record.PublicPatientId,
+        record.pharmacyPatientId,
+        record.PharmacyPatientId,
+        record.patientId,
+        record.PatientId,
+        patientObj.publicPatientId,
+        patientObj.PublicPatientId,
+        patientObj.pharmacyPatientId,
+        patientObj.PharmacyPatientId,
+        patientObj.patientId,
+        patientObj.PatientId,
+        ...(allowGenericId ? [patientObj.id, record.id] : []),
+      ]
+
+  for (const val of candidates) {
+    if (val === null || val === undefined || val === '') continue
+    const str = String(val).trim()
+    if (!/^\d+$/.test(str)) continue
+    const n = Number(str)
+    if (Number.isInteger(n) && n > 0 && n <= 2147483647) {
+      return String(n)
+    }
+  }
+  return ''
+}
+
+export function validatePatientSelection(patient, { requireDoctorAndPhone = true, requirePatientId = false } = {}) {
+  if (!patient || typeof patient !== 'object') {
+    throw new Error('Please select a patient.')
+  }
+  const name = String(patient.patientName || '').trim()
+  const rawPid = String(patient.patientId ?? '').trim()
+  const hasPid = Boolean(rawPid && rawPid.toLowerCase() !== 'null' && rawPid.toLowerCase() !== 'undefined')
+
+  if (!name || (requirePatientId && !hasPid)) {
+    throw new Error('Please select a patient.')
+  }
+
+  let pidNum = null
+  if (hasPid) {
+    pidNum = Number(rawPid)
+    if (!/^\d+$/.test(rawPid) || !Number.isInteger(pidNum) || pidNum < 1 || pidNum > 2147483647) {
+      throw new Error('Patient ID must be a whole number between 1 and 2147483647.')
+    }
+  }
+
+  if (requireDoctorAndPhone) {
+    if (!String(patient.doctorName || '').trim()) {
+      throw new Error('Enter the doctor name.')
+    }
+    const phone = String(patient.patientPhone || '').trim()
+    if (!phone || !/^\d{10}$/.test(phone)) {
+      throw new Error('Patient phone number is required and must be exactly 10 digits.')
+    }
+  }
+
+  return pidNum
+}
 
 // Dedicated contract for POST/PUT pharmacy/dispensing/drafts.
-export function dispensingDraftPayload(draft, { patientOnly = false, availableMeds = [] } = {}) {
+export function dispensingDraftPayload(draft, { patientOnly = false, availableMeds = [], requirePatientId = false } = {}) {
   const p = draft.patient
-  if (!p.patientName?.trim() || !p.doctorName?.trim()) throw new Error('Enter the patient name and doctor name.')
-  if (!/^\d{10}$/.test(String(p.patientPhone || '').trim())) throw new Error('Patient phone number must be exactly 10 digits.')
+  validatePatientSelection(p, { requireDoctorAndPhone: true, requirePatientId })
   const integer = (value, min, max, label) => {
     const n = Number(value)
     if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${label} must be a whole number between ${min} and ${max}.`)
     return n
   }
   const age = integer(p.patientAge || 0, 0, 125, 'Patient age')
-  const patientId = String(p.patientId ?? '').trim() ? integer(p.patientId, 1, 2147483647, 'Patient ID') : null
+  const rawPid = String(p.patientId ?? '').trim()
+  const hasPid = Boolean(rawPid && rawPid.toLowerCase() !== 'null' && rawPid.toLowerCase() !== 'undefined')
+  const patientId = hasPid ? integer(rawPid, 1, 2147483647, 'Patient ID') : null
+  if (requirePatientId && !patientId) throw new Error('Please select a patient.')
   if (!/^\d{4}-\d{2}-\d{2}$/.test(p.prescriptionDate || '')) throw new Error('Enter a valid prescription date.')
   const rows = patientOnly ? draft.medicines.filter(r => r.medicineName?.trim()) : draft.medicines
   if (!patientOnly) validatePrescription(draft)

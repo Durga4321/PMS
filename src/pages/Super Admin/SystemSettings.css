@@ -646,3 +646,202 @@
   margin: 0 16px 12px;
   border-radius: 13px;
 }
+
+/* Application Logo Upload Section */
+.settings-logo-section {
+  display: grid;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.settings-logo-card {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 18px;
+  padding: 16px;
+  border: 1px solid var(--pms-border, #bfe3e0);
+  border-radius: 12px;
+  background: var(--pms-surface, #ffffff);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+}
+
+.settings-logo-preview-box {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  flex: 0 0 auto;
+  border-radius: 12px;
+  border: 1px dashed var(--pms-border, #8fd3cc);
+  background:
+    linear-gradient(45deg, #f3f7f7 25%, transparent 25%),
+    linear-gradient(-45deg, #f3f7f7 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #f3f7f7 75%),
+    linear-gradient(-45deg, transparent 75%, #f3f7f7 75%),
+    #ffffff;
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  display: grid;
+  place-items: center;
+  padding: 6px;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.settings-logo-preview-box.has-image {
+  width: auto;
+  height: auto;
+  flex: 0 1 auto;
+  max-width: min(260px, 100%);
+  max-height: 116px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border-style: solid;
+  border-radius: 10px;
+}
+
+.settings-logo-preview-box img {
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  display: block;
+  object-fit: contain;
+}
+
+.settings-logo-default-mark {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: var(--pms-gradient, linear-gradient(135deg, #0d9488, #0f766e));
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 12px rgba(13, 148, 136, 0.22);
+}
+
+.settings-logo-meta {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.settings-logo-status-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.settings-logo-filename {
+  color: var(--pms-text, #0f172a);
+  font-size: 13px;
+  font-weight: 800;
+  word-break: break-word;
+}
+
+.settings-logo-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.settings-logo-badge.is-saved {
+  background: #e6f8f4;
+  color: #0f766e;
+}
+
+.settings-logo-badge.is-pending {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.settings-logo-details {
+  margin: 0;
+  color: var(--pms-muted, #475569);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.settings-logo-hint {
+  margin: 0;
+  color: var(--pms-muted, #64748b);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.settings-logo-error {
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.settings-logo-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.settings-logo-btn {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: filter 0.16s ease, background-color 0.16s ease;
+}
+
+.settings-logo-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.settings-logo-choose {
+  border: 1px solid var(--pms-accent, #0d9488);
+  background: color-mix(in srgb, var(--pms-accent, #0d9488) 10%, var(--pms-surface, #ffffff));
+  color: var(--pms-accent-strong, #0f766e);
+}
+
+.settings-logo-save {
+  border: 0;
+  background: var(--pms-gradient, linear-gradient(120deg, #0d9488, #0f766e));
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(13, 148, 136, 0.2);
+}
+
+.settings-logo-remove {
+  border: 1px solid #fecaca;
+  background: #fff5f5;
+  color: #b91c1c;
+}
+
+.settings-logo-btn:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+
+@media (max-width: 640px) {
+  .settings-logo-card {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .settings-logo-meta {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+}
