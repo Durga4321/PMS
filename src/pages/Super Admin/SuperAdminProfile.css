@@ -1937,14 +1937,14 @@
 
   margin: 0 auto !important;
 
-  padding: 26px 0 40px !important;
+  padding: 14px 0 24px !important;
 
   display: flex !important;
   flex-direction: column !important;
   justify-content: flex-start !important;
   align-items: stretch !important;
 
-  gap: 20px !important;
+  gap: 12px !important;
 
   flex: none !important;
   box-sizing: border-box;
@@ -1964,95 +1964,56 @@
    ============================================================ */
 
 .profile-hero {
-  min-height: 120px !important;
-
+  min-height: auto !important;
   width: 100% !important;
-
   display: flex !important;
   align-items: center !important;
-
-  gap: 20px !important;
-
-  padding: 22px 28px !important;
-
+  gap: 14px !important;
+  padding: 14px 20px !important;
   box-sizing: border-box !important;
-
-  border: 1.5px solid #d1fae5 !important;
-  border-left: 5px solid #0d9488 !important;
-
-  border-radius: 20px !important;
-
+  border: 1px solid #d1fae5 !important;
+  border-left: 4px solid #0d9488 !important;
+  border-radius: 16px !important;
   background: rgba(255, 255, 255, 0.94) !important;
-
-  box-shadow:
-    0 12px 32px rgba(13, 148, 136, 0.08) !important;
-
+  box-shadow: 0 8px 22px rgba(13, 148, 136, 0.06) !important;
   overflow: hidden !important;
-
   position: relative !important;
 }
 
 /* ---------- BACK BUTTON ---------- */
 
 .profile-back-btn {
-  height: 38px !important;
-
-  border: 1.5px solid #5eead4 !important;
+  height: 34px !important;
+  border: 1px solid #5eead4 !important;
   border-radius: 999px !important;
-
-  background: linear-gradient(
-    135deg,
-    #f0fdfa 0%,
-    #ccfbf1 100%
-  ) !important;
-
+  background: linear-gradient(135deg, #f0fdfa 0%, #ccfbf1 100%) !important;
   color: #0f766e !important;
-
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
-
-  gap: 8px !important;
-
-  padding: 0 16px !important;
-
-  font-size: 13.5px !important;
-  font-weight: 750 !important;
-
+  gap: 6px !important;
+  padding: 0 12px !important;
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
   flex: 0 0 auto !important;
-
-  box-shadow:
-    0 2px 8px rgba(13, 148, 136, 0.12) !important;
+  box-shadow: 0 2px 6px rgba(13, 148, 136, 0.1) !important;
 }
 
 /* ---------- HERO AVATAR ---------- */
 
 .profile-hero-avatar {
-  width: 72px !important;
-  height: 72px !important;
-
-  flex: 0 0 72px !important;
-
-  border-radius: 20px !important;
-
-  background: linear-gradient(
-    135deg,
-    #ccfbf1 0%,
-    #99f6e4 100%
-  ) !important;
-
-  border: 2.5px solid #0d9488 !important;
-
+  width: 52px !important;
+  height: 52px !important;
+  flex: 0 0 52px !important;
+  border-radius: 14px !important;
+  background: linear-gradient(135deg, #ccfbf1 0%, #99f6e4 100%) !important;
+  border: 2px solid #0d9488 !important;
   color: #0f766e !important;
-
   display: grid !important;
   place-items: center !important;
-
-  font-size: 26px !important;
-  font-weight: 900 !important;
-
-  box-shadow:
-    0 8px 22px rgba(13, 148, 136, 0.22) !important;
+  font-size: 20px !important;
+  font-weight: 850 !important;
+  box-shadow: 0 4px 12px rgba(13, 148, 136, 0.16) !important;
 }
 
 /* ---------- HERO TEXT ---------- */
@@ -2149,30 +2110,18 @@
 
 .profile-layout {
   display: grid !important;
-
-  grid-template-columns: 290px minmax(0, 1fr) !important;
-
-  gap: 20px !important;
-
+  grid-template-columns: 248px minmax(0, 1fr) !important;
+  gap: 16px !important;
   width: 100% !important;
-
-  padding: 20px !important;
-
+  padding: 16px !important;
   box-sizing: border-box !important;
-
-  border: 1.5px solid #d1fae5 !important;
-  border-left: 5px solid #0284c7 !important;
-
-  border-radius: 20px !important;
-
+  border: 1px solid #d1fae5 !important;
+  border-left: 4px solid #0284c7 !important;
+  border-radius: 16px !important;
   background: rgba(255, 255, 255, 0.94) !important;
-
-  box-shadow:
-    0 12px 32px rgba(13, 148, 136, 0.08) !important;
-
-  min-height: 520px !important;
-
-  align-items: stretch !important;
+  box-shadow: 0 8px 22px rgba(13, 148, 136, 0.06) !important;
+  min-height: auto !important;
+  align-items: start !important;
 }
 
 /* ============================================================
@@ -2181,22 +2130,14 @@
 
 .profile-tabs {
   display: grid !important;
-
   align-content: start !important;
-
-  gap: 12px !important;
-
-  padding: 16px !important;
-
-  min-height: 500px !important;
-
+  gap: 8px !important;
+  padding: 12px !important;
+  min-height: auto !important;
   box-sizing: border-box !important;
-
   background: rgba(248, 250, 252, 0.85) !important;
-
-  border: 1.5px solid #e2e8f0 !important;
-
-  border-radius: 18px !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 14px !important;
 }
 
 .profile-tabs-header {
@@ -2475,52 +2416,30 @@
 
 .profile-info-grid {
   display: grid !important;
-
-  grid-template-columns:
-    repeat(3, minmax(0, 1fr)) !important;
-
-  gap: 18px !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 14px !important;
 }
 
 .profile-info-card {
   min-width: 0 !important;
-
-  min-height: 332px !important;
-
+  min-height: auto !important;
   display: flex !important;
-
   flex-direction: column !important;
-
-  gap: 14px !important;
-
-  padding: 22px !important;
-
+  gap: 10px !important;
+  padding: 16px 18px !important;
   box-sizing: border-box !important;
-
-  border-radius: 18px !important;
-
-  background: linear-gradient(
-    135deg,
-    #ffffff 0%,
-    #f8fafc 100%
-  ) !important;
-
-  border: 1.5px solid #e2e8f0 !important;
-
-  box-shadow:
-    0 4px 16px rgba(15, 23, 42, 0.05) !important;
-
+  border-radius: 14px !important;
+  background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%) !important;
+  border: 1px solid #e2e8f0 !important;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04) !important;
   overflow: hidden !important;
 }
 
 .profile-card-instrument-badge {
-  width: 46px !important;
-  height: 46px !important;
-
-  border-radius: 14px !important;
-
+  width: 38px !important;
+  height: 38px !important;
+  border-radius: 11px !important;
   display: flex !important;
-
   align-items: center !important;
   justify-content: center !important;
 }
@@ -2617,33 +2536,23 @@
 
 .profile-form-hospital {
   width: 100% !important;
-
-  max-width: 580px !important;
-
+  max-width: 600px !important;
   display: grid !important;
-
-  gap: 18px !important;
-
+  gap: 10px !important;
   margin: 0 !important;
 }
 
 .profile-field-label {
   display: grid !important;
-
-  gap: 7px !important;
+  gap: 4px !important;
 }
 
 .field-label-text {
   display: inline-flex !important;
-
   align-items: center !important;
-
   gap: 6px !important;
-
-  font-size: 13.5px !important;
-
-  font-weight: 800 !important;
-
+  font-size: 12px !important;
+  font-weight: 700 !important;
   color: #1e293b !important;
 }
 
@@ -2657,124 +2566,94 @@
 
 .profile-password-field input {
   width: 100% !important;
-
-  height: 48px !important;
-
-  border: 1.5px solid #cbd5e1 !important;
-
-  border-radius: 14px !important;
-
-  padding: 0 52px 0 16px !important;
-
-  font-size: 14.5px !important;
-
-  font-weight: 700 !important;
-
+  height: 36px !important;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 9px !important;
+  padding: 0 38px 0 12px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
   color: #0f172a !important;
-
   background: #ffffff !important;
-
   box-sizing: border-box !important;
 }
 
 .profile-password-field input:focus {
   border-color: #0d9488 !important;
-
-  box-shadow:
-    0 0 0 4px rgba(13, 148, 136, 0.16) !important;
+  box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.14) !important;
 }
 
 .profile-password-requirements {
   display: grid !important;
-
-  gap: 7px !important;
-
-  margin: 4px 0 0 !important;
-
-  padding: 0 !important;
-
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 4px 12px !important;
+  margin: 2px 0 0 !important;
+  padding: 8px 10px !important;
+  background: #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 9px !important;
   list-style: none !important;
+}
+
+@media (max-width: 640px) {
+  .profile-password-requirements {
+    grid-template-columns: 1fr !important;
+  }
 }
 
 .profile-password-requirements li {
   display: flex !important;
-
   align-items: center !important;
-
-  gap: 8px !important;
-
+  gap: 6px !important;
   color: #64748b !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  line-height: 1.25 !important;
+}
 
-  font-size: 12.5px !important;
-
-  font-weight: 700 !important;
+.profile-password-requirements li:last-child {
+  grid-column: 1 / -1 !important;
 }
 
 /* ---------- PASSWORD BUTTONS ---------- */
 
 .profile-form-actions {
   display: flex !important;
-
   align-items: center !important;
-
-  gap: 14px !important;
-
-  margin-top: 14px !important;
-
+  gap: 10px !important;
+  margin-top: 4px !important;
   width: 100% !important;
 }
 
 .profile-cancel-btn {
-  height: 48px !important;
+  height: 34px !important;
+  padding: 0 14px !important;
+  border-radius: 9px !important;
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #475569 !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+}
 
-  padding: 0 24px !important;
-
-  border-radius: 999px !important;
-
-  background: linear-gradient(
-    135deg,
-    #fff1f2 0%,
-    #fee2e2 100%
-  ) !important;
-
-  border: 1.5px solid #fca5a5 !important;
-
+.profile-cancel-btn:hover {
+  background: #fef2f2 !important;
+  border-color: #fca5a5 !important;
   color: #dc2626 !important;
-
-  font-size: 14px !important;
-
-  font-weight: 750 !important;
 }
 
 .profile-save {
   width: fit-content !important;
-
-  height: 44px !important;
-
-  border-radius: 999px !important;
-
-  background: linear-gradient(
-    135deg,
-    #059669 0%,
-    #0d9488 100%
-  ) !important;
-
+  height: 34px !important;
+  border-radius: 9px !important;
+  background: linear-gradient(135deg, #059669 0%, #0d9488 100%) !important;
   color: #ffffff !important;
-
   display: inline-flex !important;
-
   align-items: center !important;
-
-  gap: 8px !important;
-
-  padding: 0 24px !important;
-
-  font-size: 14px !important;
-
-  font-weight: 750 !important;
-
-  box-shadow:
-    0 4px 14px rgba(13, 148, 136, 0.3) !important;
+  gap: 6px !important;
+  padding: 0 16px !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  box-shadow: 0 3px 10px rgba(13, 148, 136, 0.22) !important;
 }
 
 /* ============================================================

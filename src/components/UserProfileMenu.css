@@ -539,26 +539,24 @@
    LOGOUT - RED
    ============================================================ */
 
+.hc-dropdown-item--profile:hover {
+  background: #eff6ff;
+}
+
+.hc-dropdown-item--security:hover {
+  background: #f8fafc;
+}
+
 .hc-dropdown-item--danger {
-  background: linear-gradient(
-    90deg,
-    #be123c 0%,
-    #dc2626 60%,
-    #e11d48 100%
-  );
-  border: 1.5px solid #be123c;
-  box-shadow: 0 8px 22px rgba(190, 18, 60, 0.38);
-  color: #ffffff;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  color: #0f172a;
 }
 
 .hc-dropdown-item--danger:hover {
-  transform: translateX(4px);
-  background: linear-gradient(
-    90deg,
-    #991b1b 0%,
-    #be123c 60%,
-    #dc2626 100%
-  );
+  transform: none;
+  background: #fef2f2;
 }
 
 /* ============================================================
@@ -603,11 +601,14 @@
   color: #1e293b;
 }
 
-.hc-dropdown-item--orange .hc-hero-circle-badge,
 .hc-dropdown-item--danger .hc-hero-circle-badge {
-  background: rgba(255, 255, 255, 0.22);
-  border-color: rgba(255, 255, 255, 0.45);
-  color: #ffffff;
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.hc-dropdown-item--danger:hover .hc-hero-circle-badge {
+  background: #fee2e2;
+  color: #b91c1c;
 }
 
 /* ============================================================
@@ -640,32 +641,10 @@
 }
 
 .hc-dropdown-item-subtitle {
-  font-size: 10px;
+  font-size: 10.5px;
   color: #64748b;
   margin-top: 1px;
   line-height: 1.15;
-}
-
-/* Pink text */
-
-.hc-dropdown-item--pink .hc-dropdown-item-title {
-  color: #881337;
-}
-
-.hc-dropdown-item--pink .hc-dropdown-item-subtitle {
-  color: #9f1239;
-}
-
-/* Orange + Red text */
-
-.hc-dropdown-item--orange .hc-dropdown-item-title,
-.hc-dropdown-item--danger .hc-dropdown-item-title {
-  color: #ffffff;
-}
-
-.hc-dropdown-item--orange .hc-dropdown-item-subtitle,
-.hc-dropdown-item--danger .hc-dropdown-item-subtitle {
-  color: rgba(255, 255, 255, 0.9);
 }
 
 /* ============================================================

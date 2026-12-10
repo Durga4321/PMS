@@ -1,11 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useToast } from '../../components/ToastProvider'
 import { changePharmacyAdminPassword, changeSignedInPharmacistPassword, changeSuperAdminPassword, getSuperAdminProfile } from '../../config/api'
+import { hasPermission, readAdminPermissions } from '../../config/permissions'
 import SuperAdminSidebar from './SuperAdminSidebar'
 import SuperAdminTopbar from './SuperAdminTopbar'
 import AdminSidebar from '../Admin/AdminSidebar'
+import { adminNavigation } from '../Admin/adminNavigation'
 import PharmacistSidebar from '../Pharmacist/PharmacistSidebar'
+import { pharmacistNavigation } from '../Pharmacist/pharmacistNavigation'
+import TopbarNavSearch from '../../components/TopbarNavSearch'
 import UserProfileMenu from '../../components/UserProfileMenu'
 import './SuperAdminTopbar.css'
 import './SuperAdminProfile.css'
@@ -86,6 +90,15 @@ export default function SuperAdminProfile({ initialTab = 'profile', roleType = '
 
   const profilePath = isPharmacist ? '/pharmacist/profile' : isPharmacyAdmin ? '/admin/profile' : '/profile'
   const passwordPath = isPharmacist ? '/pharmacist/change-password' : isPharmacyAdmin ? '/admin/change-password' : '/profile?tab=password'
+
+  const profileNavItems = useMemo(() => {
+    if (isPharmacist) return pharmacistNavigation
+    if (isPharmacyAdmin) {
+      const permissions = readAdminPermissions()
+      return adminNavigation.filter((item) => item.label === 'Dashboard' || hasPermission(permissions, item.label, 'view'))
+    }
+    return []
+  }, [isPharmacist, isPharmacyAdmin])
 
   function validateField(fieldName, value, compareValue = '') {
     if (!value) return 'Please fill the box.'
@@ -219,21 +232,21 @@ export default function SuperAdminProfile({ initialTab = 'profile', roleType = '
       <main className="profile-main">
         {isPharmacyAdmin || isPharmacist ? (
           <header className="profile-topbar">
-            <label className="profile-search">
-              <LuUserRound size={18} />
-              <input placeholder={isPharmacist ? 'Search dashboard, pending, dispensing, reports...' : 'Search dashboard, branches, admins, reports...'} />
-            </label>
-            {/* <button className="profile-bell" type="button" onClick={() => navigate(isPharmacist ? '/pharmacist/dashboard' : '/admin/expiry-alerts')} aria-label="View notifications">
-              <span aria-hidden="true">♧</span>
-            </button> */}
+            <TopbarNavSearch
+              items={profileNavItems}
+              placeholder={isPharmacist ? 'Search dashboard, pending, dispensing, reports...' : 'Search dashboard, medicines, pharmacists, reports...'}
+              formClassName="super-admin-topbar-search"
+              iconClassName="super-admin-icon"
+              dropdownClassName="super-admin-topbar-results"
+            />
             <button
-  className="profile-bell"
-  type="button"
-  onClick={() => navigate(isPharmacist ? '/pharmacist/dashboard' : '/admin/expiry-alerts')}
-  aria-label="View notifications"
->
-  <LuBell size={21} strokeWidth={1.8} />
-</button>
+              className="profile-bell"
+              type="button"
+              onClick={() => navigate(isPharmacist ? '/pharmacist/dashboard' : '/admin/expiry-alerts')}
+              aria-label="View notifications"
+            >
+              <LuBell size={21} strokeWidth={1.8} />
+            </button>
             <UserProfileMenu roleType={roleType} />
           </header>
         ) : (

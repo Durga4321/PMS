@@ -1,9 +1,10 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { memo, useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import UserProfileMenu from '../../components/UserProfileMenu'
 import ThemeToggle from '../../components/ThemeToggle'
 import { superAdminNavigation } from '../../components/superAdminNavigation'
 import NotificationBell from '../../components/NotificationBell'
+import TopbarNavSearch from '../../components/TopbarNavSearch'
 import './SuperAdminTopbar.css'
 
 function Icon({ children }) {
@@ -11,7 +12,6 @@ function Icon({ children }) {
 }
 
 function SuperAdminTopbar({ onMenu, placeholder = 'Search dashboard, pharmacies, admins, reports...' }) {
-  const navigate = useNavigate()
   const location = useLocation()
   const headerRef = useRef(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
@@ -31,25 +31,6 @@ function SuperAdminTopbar({ onMenu, placeholder = 'Search dashboard, pharmacies,
     }
     setSidebarCollapsed((value) => !value)
   }
-  const [query, setQuery] = useState('')
-  const [showResults, setShowResults] = useState(false)
-
-  const results = useMemo(() => {
-    const value = query.trim().toLowerCase()
-    if (!value) return superAdminNavigation
-    return superAdminNavigation.filter((item) => item.label.toLowerCase().includes(value))
-  }, [query])
-
-  function goTo(path) {
-    setQuery('')
-    setShowResults(false)
-    navigate(path)
-  }
-
-  function submitSearch(event) {
-    event.preventDefault()
-    if (results[0]) goTo(results[0].path)
-  }
 
   return (
     <header className="super-admin-topbar" ref={headerRef}>
@@ -57,37 +38,13 @@ function SuperAdminTopbar({ onMenu, placeholder = 'Search dashboard, pharmacies,
         <Icon><path d="M4 6h16M4 12h16M4 18h16" /></Icon>
       </button>
 
-
-      <form
-        className="super-admin-topbar-search"
-        onSubmit={submitSearch}
-        onBlur={() => window.setTimeout(() => setShowResults(false), 120)}
-      >
-        <Icon><circle cx="11" cy="11" r="6" /><path d="m16 16 4 4" /></Icon>
-        <input
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value)
-            setShowResults(true)
-          }}
-          onFocus={() => setShowResults(true)}
-          placeholder={placeholder}
-        />
-        {showResults ? (
-          <div className="super-admin-topbar-results">
-            {results.length ? results.slice(0, 7).map((item) => (
-              <button
-                type="button"
-                key={item.path}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => goTo(item.path)}
-              >
-                {item.label}
-              </button>
-            )) : <span>No matching module</span>}
-          </div>
-        ) : null}
-      </form>
+      <TopbarNavSearch
+        items={superAdminNavigation}
+        placeholder={placeholder}
+        formClassName="super-admin-topbar-search"
+        iconClassName="super-admin-icon"
+        dropdownClassName="super-admin-topbar-results"
+      />
 
       <div className="super-admin-topbar-right">
         <ThemeToggle />

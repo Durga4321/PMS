@@ -128,47 +128,6 @@
   pointer-events: none;
 }
 
-.branch-admin-search-results {
-  position: absolute;
-  z-index: 20;
-  top: 56px;
-  left: 0;
-  right: 0;
-  padding: 6px;
-  border: 1px solid #dbe3ed;
-  border-radius: 10px;
-  background: #ffffff;
-  box-shadow: 0 14px 28px rgba(15, 23, 42, 0.12);
-}
-
-.branch-admin-search-results button,
-.branch-admin-search-results span {
-  width: 100%;
-  min-height: 36px;
-  display: flex;
-  align-items: center;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: #0f172a;
-  font-size: 13px;
-  text-align: left;
-}
-
-.branch-admin-search-results button {
-  cursor: pointer;
-}
-
-.branch-admin-search-results button:hover {
-  background: #eef6f6;
-  color: #0f766e;
-}
-
-.branch-admin-search-results span {
-  color: #64748b;
-}
-
 .header-right-actions {
   display: flex;
   align-items: center;
