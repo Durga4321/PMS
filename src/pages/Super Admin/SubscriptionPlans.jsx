@@ -783,11 +783,15 @@ export default function SubscriptionPlans() {
                             <div className="sub-req-actions">
                               <button
                                 type="button"
-                                className="sub-req-action-btn"
+                                className="sub-req-action-btn view"
                                 onClick={() => handleViewRequestDetails(req)}
                                 title="View full details"
+                                aria-label="View full details"
                               >
-                                View
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" />
+                                  <circle cx="12" cy="12" r="3" />
+                                </svg>
                               </button>
 
                               {req.status === 'pending' && (
@@ -797,16 +801,25 @@ export default function SubscriptionPlans() {
                                     className="sub-req-action-btn approve"
                                     onClick={() => handleApproveRequest(req)}
                                     disabled={actionLoading}
+                                    title="Approve & Invite"
+                                    aria-label="Approve and invite"
                                   >
-                                    Approve &amp; Invite
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                      <polyline points="20 6 9 17 4 12" />
+                                    </svg>
                                   </button>
                                   <button
                                     type="button"
                                     className="sub-req-action-btn reject"
                                     onClick={() => handleOpenRejectModal(req)}
                                     disabled={actionLoading}
+                                    title="Reject"
+                                    aria-label="Reject request"
                                   >
-                                    Reject
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                      <line x1="18" y1="6" x2="6" y2="18" />
+                                      <line x1="6" y1="6" x2="18" y2="18" />
+                                    </svg>
                                   </button>
                                 </>
                               )}
@@ -814,13 +827,16 @@ export default function SubscriptionPlans() {
                               {(req.status === 'approved' || req.status === 'invited') && (
                                 <button
                                   type="button"
-                                  className="sub-req-action-btn"
-                                  style={{ background: '#f0fdf4', borderColor: '#bbf7d0', color: '#166534' }}
+                                  className="sub-req-action-btn resend"
                                   onClick={() => handleResendInvitation(req)}
                                   disabled={actionLoading}
-                                  title="Replace and resend invitation"
+                                  title="Resend Invitation"
+                                  aria-label="Resend invitation"
                                 >
-                                  Resend Invitation
+                                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                    <path d="M22 2 11 13" />
+                                    <path d="m22 2-7 20-4-9-9-4 20-7Z" />
+                                  </svg>
                                 </button>
                               )}
                             </div>

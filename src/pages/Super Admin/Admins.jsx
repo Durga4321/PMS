@@ -524,8 +524,10 @@ function Admins() {
               )}
             </div>
             <button type="button" className="admins-primary-button" onClick={openCreate}>
-              <span>＋</span>
-              Create Pharmacy Admin
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              <span>Add Admin</span>
             </button>
           </div>
 
@@ -604,7 +606,7 @@ function Admins() {
                     <td className="admins-empty-cell" colSpan="7">
                       {query || statusFilter !== 'All'
                         ? 'No admins match your search or filter criteria.'
-                        : 'No pharmacy admins found. Click "Create Pharmacy Admin" to add one.'}
+                        : 'No pharmacy admins found. Click "Add Admin" to add one.'}
                     </td>
                   </tr>
                 )}

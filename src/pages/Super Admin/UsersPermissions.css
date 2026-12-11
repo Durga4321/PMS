@@ -429,16 +429,16 @@
 .permissions-page .permissions-save-row .permissions-primary {
 	box-sizing: border-box;
 	max-width: 100%;
-	min-height: 44px;
-	padding: 0 22px;
+	min-height: 40px;
+	padding: 0 24px;
 	border: 1px solid #0aa876;
 	border-radius: 10px;
 	background: linear-gradient(135deg, #12b886, #079b70);
 	box-shadow: 0 8px 18px rgba(10, 168, 118, 0.22);
 	color: #ffffff;
 	font-size: 0.9rem;
-	font-weight: 800;
-	white-space: normal;
+	font-weight: 700;
+	white-space: nowrap;
 	text-align: center;
 }
 

@@ -24,10 +24,10 @@
 
 .sub-plans-content {
   width: 100%;
-  max-width: 1440px;
+  max-width: 100%;
   min-width: 0;
   margin: 0 auto;
-  padding: 0 28px 48px;
+  padding: 0 0 32px;
   box-sizing: border-box;
 }
 
@@ -985,47 +985,70 @@
 }
 
 .sub-req-actions {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
 }
 
 .sub-req-action-btn {
-  padding: 6px 12px;
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 700;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #334155;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  color: #0284c7;
   cursor: pointer;
+  flex: 0 0 32px;
   transition: all 0.15s ease;
 }
 
-.sub-req-action-btn:hover {
-  background: #f8fafc;
-  border-color: #94a3b8;
+.sub-req-action-btn:hover:not(:disabled) {
+  background: #dbeafe;
+  border-color: #93c5fd;
 }
 
 .sub-req-action-btn.approve {
-  background: #0d9488;
-  border-color: #0d9488;
-  color: #ffffff;
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #059669;
 }
 
-.sub-req-action-btn.approve:hover {
-  background: #0f766e;
+.sub-req-action-btn.approve:hover:not(:disabled) {
+  background: #d1fae5;
+  border-color: #6ee7b7;
 }
 
 .sub-req-action-btn.reject {
-  background: #fee2e2;
-  border-color: #fca5a5;
+  background: #fef2f2;
+  border-color: #fecaca;
   color: #dc2626;
 }
 
-.sub-req-action-btn.reject:hover {
-  background: #fecaca;
+.sub-req-action-btn.reject:hover:not(:disabled) {
+  background: #fee2e2;
+  border-color: #fca5a5;
+}
+
+.sub-req-action-btn.resend {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+  color: #16a34a;
+}
+
+.sub-req-action-btn.resend:hover:not(:disabled) {
+  background: #dcfce7;
+  border-color: #86efac;
+}
+
+.sub-req-action-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 @keyframes pmsSpin {
