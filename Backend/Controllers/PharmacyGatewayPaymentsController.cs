@@ -88,18 +88,100 @@ public sealed class PharmacyGatewayPaymentsController : ControllerBase
             """).SingleOrDefaultAsync(ct);
 
     private Task<PharmacyGatewayAttempt?> BlockingAttempt(PharmacyBill bill, CancellationToken ct) =>
-        _db.PharmacyGatewayAttempts.AsNoTracking()
+        _db.PharmacyGatewayAttempts
             .Where(x => x.BillId == bill.Id && x.PharmacyId == bill.PharmacyId && x.BranchId == bill.BranchId &&
                 (x.CashfreeLinkId != null || x.CashfreeOrderId != null) &&
-                (x.Status == "Pending" || x.Status == "ReconciliationRequired" ||
-                 (x.CashfreeOrderId != null && x.Status == "EXPIRED")))
+                (x.Status == "Pending" || x.Status == "ReconciliationRequired"))
             .OrderBy(x => x.Id)
             .FirstOrDefaultAsync(ct);
 
-    private IActionResult AttemptConflict(PharmacyGatewayAttempt attempt) =>
-        Conflict(new { code = "unresolved_gateway_attempt",
+    private async Task<decimal> ActiveReservedAmountAsync(PharmacyBill bill, CancellationToken ct) =>
+        await _db.PharmacyGatewayAttempts.AsNoTracking()
+            .Where(x => x.BillId == bill.Id && x.PharmacyId == bill.PharmacyId && x.BranchId == bill.BranchId &&
+                (x.CashfreeLinkId != null || x.CashfreeOrderId != null) &&
+                (x.Status == "Pending" || x.Status == "ReconciliationRequired"))
+            .SumAsync(x => (decimal?)x.Amount, ct) ?? 0m;
+
+    private async Task<PharmacyGatewayAttempt?> ReconcileBlockingAttemptAsync(
+        PharmacyBill bill,
+        BranchGatewaySettings? sharedSettings,
+        CancellationToken ct)
+    {
+        var attempt = await BlockingAttempt(bill, ct);
+        if (attempt == null) return null;
+
+        if (sharedSettings == null ||
+            string.IsNullOrWhiteSpace(sharedSettings.KeyId) ||
+            string.IsNullOrWhiteSpace(sharedSettings.EncryptedKeySecret))
+        {
+            return attempt;
+        }
+
+        if (!string.IsNullOrWhiteSpace(attempt.CashfreeOrderId))
+        {
+            try
+            {
+                using var client = _cashfree.Client(sharedSettings);
+                var order = await PmsCashfreeOrders.FindAsync(client, attempt.CashfreeOrderId, ct);
+                if (order != null)
+                {
+                    if (string.Equals(order.Status, "PAID", StringComparison.OrdinalIgnoreCase))
+                    {
+                        attempt.Status = "Captured";
+                        _db.PharmacyPayments.Add(new PharmacyPayment
+                        {
+                            PharmacyId = bill.PharmacyId,
+                            BranchId = bill.BranchId,
+                            PharmacyBillId = bill.Id,
+                            PaymentMode = string.Equals(attempt.Method, "upi", StringComparison.OrdinalIgnoreCase) ? "UPI" : "Online",
+                            TransactionId = attempt.CashfreeOrderId,
+                            PaidAmount = order.Amount,
+                            Status = "Paid",
+                            ReceivedByUserId = attempt.CreatedByUserId
+                        });
+                        var newPaid = await NetPaid(bill) + order.Amount;
+                        bill.PaymentStatus = newPaid >= bill.GrandTotal ? "Paid" : "PartiallyPaid";
+                        await _db.SaveChangesAsync(ct);
+                        return null;
+                    }
+
+                    if (order.Status is "EXPIRED" or "TERMINATED" or "FAILED" or "CANCELLED")
+                    {
+                        attempt.Status = order.Status;
+                        await _db.SaveChangesAsync(ct);
+                        return null;
+                    }
+                }
+            }
+            catch (Exception ex) when (IsGatewayError(ex))
+            {
+                // Retain reservation when gateway cannot be reached to avoid double collection.
+                return attempt;
+            }
+        }
+
+        return attempt;
+    }
+
+    private IActionResult AttemptConflict(PharmacyGatewayAttempt attempt, decimal requestedAmount = 0m,
+        decimal outstandingAmount = 0m, decimal reservedAmount = 0m)
+    {
+        var availableAmount = Math.Max(0m, outstandingAmount - reservedAmount);
+        return Conflict(new
+        {
+            success = false,
+            code = "PAYMENT_RESERVATION_CONFLICT",
             message = "Check or reconcile the existing Cashfree attempt before recording another payment.",
-            paymentAttemptId = attempt.Id, attempt.Status });
+            billId = attempt.BillId,
+            requestedAmount,
+            outstandingAmount,
+            reservedAmount,
+            availableAmount,
+            requiresReconciliation = true,
+            paymentAttemptId = attempt.Id,
+            attemptStatus = attempt.Status
+        });
+    }
 
     [HttpGet("bills/{billId:int}/status")]
     [HttpGet("gateway/invoice-status/{billId:int}")]
@@ -116,18 +198,18 @@ public sealed class PharmacyGatewayPaymentsController : ControllerBase
         var debitCard = gatewayConfigured && sharedSettings!.CardEnabled && (sharedSettings.DebitCardEnabled ?? true);
         var methods = new
         {
-            cash = offlineSettings?.CashEnabled == true,
+            cash = offlineSettings?.CashEnabled ?? true,
             upi = gatewayConfigured && sharedSettings!.UpiEnabled,
             card = creditCard || debitCard,
             creditCard,
             debitCard,
             netBanking = gatewayConfigured && sharedSettings!.NetBankingEnabled,
-            bankTransfer = offlineSettings?.BankEnabled == true
+            bankTransfer = offlineSettings?.BankEnabled ?? true
         };
         var paid = await NetPaid(bill!);
         return Ok(new { data = new { billId, grandTotal = bill!.GrandTotal, paidAmount = paid, balanceDue = Math.Max(0m, bill.GrandTotal - paid),
             status = paid >= bill.GrandTotal ? "Paid" : paid > 0 ? "PartiallyPaid" : "Pending",
-            currency = "INR", methods, allowPartialPayments = offlineSettings?.PartialPaymentsEnabled == true,
+            currency = "INR", methods, allowPartialPayments = offlineSettings?.PartialPaymentsEnabled ?? true,
             branchId = await _access.PublicBranchAsync(bill.PharmacyId, bill.BranchId) } });
     }
 
@@ -477,6 +559,11 @@ public sealed class PharmacyGatewayPaymentsController : ControllerBase
             return Ok(new { data = new { status = "Captured", paymentAttemptId = attemptId, alreadyProcessed = true } });
 
         var paid = await NetPaid(bill);
+        if (bill.PaymentStatus != "Paid" && paid >= bill.GrandTotal)
+        {
+            bill.PaymentStatus = "Paid";
+            await _db.SaveChangesAsync(ct);
+        }
         if (bill.PaymentStatus == "Cancelled" || attempt.Amount > bill.GrandTotal - paid)
         {
             attempt.Status = "ReconciliationRequired";
@@ -588,12 +675,61 @@ public sealed class PharmacyGatewayPaymentsController : ControllerBase
                     outstanding = Math.Max(0m, bill.GrandTotal - await NetPaid(bill)), alreadyProcessed = true });
             return Ok(new { data = new { paymentAttemptId = existing.Id, existing.Status, alreadyProcessed = true } });
         }
-        var settings = await OfflineSettings(bill, await Settings(bill));
-        if (settings?.CashEnabled != true) return Conflict(new { message = "Cash is not enabled for this branch." });
-        var blockingAttempt = await BlockingAttempt(bill, ct);
-        if (blockingAttempt != null) return AttemptConflict(blockingAttempt);
-        var check = await ValidateAmount(bill, settings, dto.Amount);
-        if (check != null) return BadRequest(new { message = check });
+        var sharedSettings = await Settings(bill);
+        var settings = await OfflineSettings(bill, sharedSettings);
+        if (settings != null && !settings.CashEnabled)
+            return Conflict(new { success = false, code = "CASH_DISABLED_FOR_BRANCH", message = "Cash is not enabled for this branch." });
+
+        if (bill.PaymentStatus == "Cancelled")
+            return BadRequest(new { success = false, message = "A cancelled bill cannot accept payments." });
+        if (dto.Amount <= 0 || decimal.Round(dto.Amount, 2) != dto.Amount)
+            return BadRequest(new { success = false, message = "Amount must be positive INR with up to 2 decimal places." });
+
+        var blockingAttempt = await ReconcileBlockingAttemptAsync(bill, sharedSettings, ct);
+        var paid = await NetPaid(bill);
+        if (bill.PaymentStatus != "Paid" && paid >= bill.GrandTotal)
+        {
+            bill.PaymentStatus = "Paid";
+            await _db.SaveChangesAsync(ct);
+        }
+        var outstandingAmount = Math.Round(Math.Max(0m, bill.GrandTotal - paid), 2);
+        var reservedAmount = Math.Round(await ActiveReservedAmountAsync(bill, ct), 2);
+        var availableAmount = Math.Round(Math.Max(0m, outstandingAmount - reservedAmount), 2);
+
+        if (outstandingAmount <= 0m || bill.PaymentStatus == "Paid")
+        {
+            return Conflict(new
+            {
+                success = false,
+                code = "BILL_ALREADY_PAID",
+                message = "This bill is already fully paid.",
+                billId = bill.Id,
+                requestedAmount = dto.Amount,
+                outstandingAmount,
+                availableAmount = 0m
+            });
+        }
+
+        if (blockingAttempt != null)
+            return AttemptConflict(blockingAttempt, dto.Amount, outstandingAmount, reservedAmount);
+
+        if (dto.Amount > availableAmount)
+        {
+            return Conflict(new
+            {
+                success = false,
+                code = "INSUFFICIENT_AVAILABLE_BALANCE",
+                message = "Payment amount exceeds available balance.",
+                billId = bill.Id,
+                requestedAmount = dto.Amount,
+                outstandingAmount,
+                reservedAmount,
+                availableAmount
+            });
+        }
+
+        if (settings != null && !settings.PartialPaymentsEnabled && dto.Amount != outstandingAmount)
+            return BadRequest(new { success = false, message = "Partial payments are disabled for this branch." });
         var attempt = new PharmacyGatewayAttempt { PharmacyId = bill!.PharmacyId, BranchId = bill.BranchId,
             BillId = bill.Id, CreatedByUserId = user, IdempotencyKey = idempotencyKey, Amount = dto.Amount, Method = "cash", Status = "Captured" };
         _db.PharmacyGatewayAttempts.Add(attempt);
@@ -601,7 +737,6 @@ public sealed class PharmacyGatewayPaymentsController : ControllerBase
             PaymentMode = "Cash", TransactionId = $"PMS-CASH-{Guid.NewGuid():N}", PaidAmount = dto.Amount,
             Status = "Paid", ReceivedByUserId = user,
             Notes = string.IsNullOrWhiteSpace(dto.Notes) ? null : dto.Notes.Trim() });
-        var paid = await NetPaid(bill);
         bill.PaymentStatus = paid + dto.Amount >= bill.GrandTotal ? "Paid" : "PartiallyPaid";
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -737,13 +872,13 @@ public sealed class PharmacyGatewayPaymentsController : ControllerBase
         ? Ok(new { simulated = true, billId, credited = false, message = "Development simulation only; no real payment or bill credit." })
         : NotFound();
 
-    private async Task<string?> ValidateAmount(PharmacyBill bill, BranchGatewaySettings settings, decimal amount)
+    private async Task<string?> ValidateAmount(PharmacyBill bill, BranchGatewaySettings? settings, decimal amount)
     {
         if (bill.PaymentStatus == "Cancelled") return "A cancelled bill cannot accept payments.";
         if (amount <= 0 || decimal.Round(amount, 2) != amount) return "Amount must be positive INR with up to 2 decimal places.";
         var outstanding = bill.GrandTotal - await NetPaid(bill);
         if (outstanding <= 0 || amount > outstanding) return "Payment exceeds the outstanding bill balance.";
-        if (!settings.PartialPaymentsEnabled && amount != outstanding) return "Partial payments are disabled for this branch.";
+        if (settings != null && !settings.PartialPaymentsEnabled && amount != outstanding) return "Partial payments are disabled for this branch.";
         return null;
     }
 }
