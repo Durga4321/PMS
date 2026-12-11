@@ -3880,10 +3880,10 @@ export const updateDispensingDraft = (id, payload) =>
   request(replacePathParams('pharmacy/dispensing/drafts/{id}', { id }), { authRole: 'pharmacist', method: 'PUT', body: JSON.stringify(apiPayload(payload)) })
 export const listDispensingDrafts = (params = {}, options = {}) =>
   request(`pharmacy/dispensing/drafts${queryString(params)}`, { cache: 'no-store', authRole: 'pharmacist', ...options })
-export const getDispensingDraft = (id) =>
-  request(replacePathParams('pharmacy/dispensing/drafts/{id}', { id }), { authRole: 'pharmacist' })
-export const getDispensingPrescriptionDetails = (prescriptionId) =>
-  request(replacePathParams('pharmacy/dispensing/prescriptions/{prescriptionId}/details', { prescriptionId }), { authRole: 'pharmacist' })
+export const getDispensingDraft = (id, options = {}) =>
+  request(replacePathParams('pharmacy/dispensing/drafts/{id}', { id }), { authRole: 'pharmacist', ...options })
+export const getDispensingPrescriptionDetails = (prescriptionId, options = {}) =>
+  request(replacePathParams('pharmacy/dispensing/prescriptions/{prescriptionId}/details', { prescriptionId }), { authRole: 'pharmacist', ...options })
 export const submitDispensingDraft = (id, payload = {}) =>
   request(replacePathParams('pharmacy/dispensing/drafts/{id}/submit', { id }), { authRole: 'pharmacist', method: 'POST', body: JSON.stringify(apiPayload(payload)) })
 
@@ -3940,14 +3940,14 @@ export const verifyBranchPaymentSettings = (branchId) =>
   request(replacePathParams('payment-settings/branches/{branchId}/verify', { branchId }), { method: 'POST' })
 
 // 5. Payment Gateway APIs
-export const getBillPaymentStatus = (billId) =>
-  request(replacePathParams('payments/bills/{billId}/status', { billId }))
-export const getGatewayInvoiceStatus = (billId) =>
-  request(replacePathParams('payments/gateway/invoice-status/{billId}', { billId }))
-export const getBillInvoicePdf = (billId) =>
-  request(replacePathParams('payments/bills/{billId}/invoice-pdf', { billId }))
-export const getBillPaymentHistory = (billId) =>
-  request(replacePathParams('payments/bills/{billId}/history', { billId }))
+export const getBillPaymentStatus = (billId, options = {}) =>
+  request(replacePathParams('payments/bills/{billId}/status', { billId }), options)
+export const getGatewayInvoiceStatus = (billId, options = {}) =>
+  request(replacePathParams('payments/gateway/invoice-status/{billId}', { billId }), options)
+export const getBillInvoicePdf = (billId, options = {}) =>
+  request(replacePathParams('payments/bills/{billId}/invoice-pdf', { billId }), options)
+export const getBillPaymentHistory = (billId, options = {}) =>
+  request(replacePathParams('payments/bills/{billId}/history', { billId }), options)
 export const createPaymentGatewayOrder = (payload) =>
   request('payments/gateway/create-order', { method: 'POST', body: JSON.stringify(apiPayload(payload)) })
 export const createPaymentGatewayQr = (payload) =>
