@@ -434,7 +434,7 @@ function SystemSettings() {
         <SettingsIcon name="logo" />
         <span>
           <strong id="settings-app-logo-title">Application Logo</strong>
-          <small>Upload a custom logo to replace the heart-wave PMS icon in the left sidebar.</small>
+          <small>Customize the brand logo displayed across the navigation sidebar.</small>
         </span>
       </div>
       <div className="settings-logo-card">
@@ -465,12 +465,12 @@ function SystemSettings() {
         <div className="settings-logo-meta">
           <div className="settings-logo-status-row">
             <strong className="settings-logo-filename" translate="no">
-              {activeLogoPreview?.fileName || 'Default PMS Heart-Wave Icon'}
+              {activeLogoPreview?.fileName || 'Default PMS Logo'}
             </strong>
             {pendingLogo ? (
               <span className="settings-logo-badge is-pending">Preview (unsaved)</span>
             ) : savedLogo ? (
-              <span className="settings-logo-badge is-saved">Active in sidebar</span>
+              <span className="settings-logo-badge is-saved">Active</span>
             ) : (
               <span className="settings-logo-badge">Default</span>
             )}
@@ -486,7 +486,7 @@ function SystemSettings() {
             </p>
           ) : null}
           <p className="settings-logo-hint">
-            Supported formats: PNG, JPG, JPEG, SVG, WEBP (max 2 MB). Recommended: square 128×128 px or 256×256 px PNG/SVG with a transparent background.
+            PNG, JPG, SVG, or WEBP up to 2 MB. Best results: 256×256 px square with a transparent background.
           </p>
           {logoError ? <p className="settings-logo-error" role="alert">{logoError}</p> : null}
           <div className="settings-logo-actions">
