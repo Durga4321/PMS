@@ -19,6 +19,7 @@ import { useNotificationCount } from '../../services/notificationManager'
 import { useToast } from '../../components/ToastProvider'
 import PharmacistLayout from './PharmacistLayout'
 import DashboardGreetingCard from '../../components/DashboardGreetingCard'
+import { usePharmacistSettings } from './pharmacistSettingsStorage'
 import {
   buildLivePrescriptionQueue,
   isFinishedQueueStatus,
@@ -99,6 +100,8 @@ function Empty({ error, loading, label = 'No records available.' }) {
 
 export default function Dashboard() {
   const { showToast } = useToast()
+  const pharmacistSettings = usePharmacistSettings()
+  const dashPrefs = pharmacistSettings.dashboard
   const [data, setData] = useState([null, null, null, null, null, null, null, null, null, null])
   const [errors, setErrors] = useState([])
   const [loading, setLoading] = useState(true)
@@ -384,16 +387,20 @@ export default function Dashboard() {
 
   return <PharmacistLayout activeLabel="Dashboard" title="Pharmacist Dashboard">
     <div className="pd-dashboard">
-      <DashboardGreetingCard role="Pharmacist" name={pharmacistName} subtitle="Your daily dispensing and pharmacy overview" />
-      <header className="pd-heading">
-        <span className={`pd-sync${errors.some(Boolean) ? ' is-warning' : ''}`}>{loading || refreshing ? 'Syncing…' : errors.some(Boolean) ? 'Some data unavailable' : 'Live data'}</span>
-        <div className="pd-heading-actions" style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <small className="pd-last-refreshed">{updated ? `Last refreshed ${updated.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : 'Waiting for live data'}</small>
-          <button type="button" onClick={() => reloadDashboard({ silent: true })} disabled={loading || refreshing}>
-            {refreshing ? 'Refreshing…' : 'Refresh'}
-          </button>
-        </div>
-      </header>
+      {dashPrefs.showGreetingBanner ? (
+        <DashboardGreetingCard role="Pharmacist" name={pharmacistName} subtitle="Your daily dispensing and pharmacy overview" />
+      ) : null}
+      {dashPrefs.showLiveSyncIndicator ? (
+        <header className="pd-heading">
+          <span className={`pd-sync${errors.some(Boolean) ? ' is-warning' : ''}`}>{loading || refreshing ? 'Syncing…' : errors.some(Boolean) ? 'Some data unavailable' : 'Live data'}</span>
+          <div className="pd-heading-actions" style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <small className="pd-last-refreshed">{updated ? `Last refreshed ${updated.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : 'Waiting for live data'}</small>
+            <button type="button" onClick={() => reloadDashboard({ silent: true })} disabled={loading || refreshing}>
+              {refreshing ? 'Refreshing…' : 'Refresh'}
+            </button>
+          </div>
+        </header>
+      ) : null}
       {errors[0] && !errors[0].includes('Access denied') && <div className="pd-banner" role="alert">Dashboard summary: {errors[0]}</div>}
       <div className="pd-metrics">{metrics.map(([icon, label, value]) => <article className="pd-metric" key={label}><span className="pd-icon"><Icon name={icon} /></span><div><p>{label}</p><strong>{loading ? '…' : count(value)}</strong><small>{value === undefined ? 'Not provided by the server' : 'Current live records'}</small></div></article>)}</div>
 
@@ -528,19 +535,21 @@ export default function Dashboard() {
             )}
           </Panel>
 
-          <Panel title="Needs Attention" icon="alert" to="/pharmacist/medicines">
-            {alerts.slice(0, 4).map((alert, index) => (
-              <Link className="pd-alert-row" key={index} to="/pharmacist/medicines">
-                <span className="pd-icon"><Icon name="alert" /></span>
-                <div>
-                  <strong>{text(field(alert, ['title', 'type', 'medicineName']), 'Inventory alert')}</strong>
-                  <small>{text(field(alert, ['message', 'description', 'details']), 'Review medicine inventory')}</small>
-                </div>
-                <span>→</span>
-              </Link>
-            ))}
-            {!alerts.length && <Empty loading={loading} error={errors[2]} label="No inventory alerts reported." />}
-          </Panel>
+          {dashPrefs.highlightLowStockAlerts ? (
+            <Panel title="Needs Attention" icon="alert" to="/pharmacist/medicines">
+              {alerts.slice(0, 4).map((alert, index) => (
+                <Link className="pd-alert-row" key={index} to="/pharmacist/medicines">
+                  <span className="pd-icon"><Icon name="alert" /></span>
+                  <div>
+                    <strong>{text(field(alert, ['title', 'type', 'medicineName']), 'Inventory alert')}</strong>
+                    <small>{text(field(alert, ['message', 'description', 'details']), 'Review medicine inventory')}</small>
+                  </div>
+                  <span>→</span>
+                </Link>
+              ))}
+              {!alerts.length && <Empty loading={loading} error={errors[2]} label="No inventory alerts reported." />}
+            </Panel>
+          ) : null}
         </div>
 
       </div>

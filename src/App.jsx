@@ -96,6 +96,7 @@ const PharmacistBills = lazyWithRetry(() => import('./pages/Pharmacist/Bills'))
 const PharmacistReturns = lazyWithRetry(() => import('./pages/Pharmacist/Returns'))
 const PharmacistReports = lazyWithRetry(() => import('./pages/Pharmacist/Reports'))
 const PharmacistNotifications = lazyWithRetry(() => import('./pages/Pharmacist/Notifications'))
+const PharmacistSettings = lazyWithRetry(() => import('./pages/Pharmacist/Settings'))
 
 function RouteLoadingFallback() {
   return (
@@ -202,6 +203,7 @@ function App() {
             <Route path="/pharmacist/payments" element={<Navigate to="/pharmacist/bills" replace />} />
             <Route path="/pharmacist/returns" element={<PharmacistReturns />} />
             <Route path="/pharmacist/reports" element={<PharmacistReports />} />
+            <Route path="/pharmacist/settings" element={<PharmacistSettings />} />
             <Route path="/pharmacist/profile" element={<SuperAdminProfile initialTab="profile" roleType="pharmacist" />} />
             <Route path="/pharmacist/change-password" element={<SuperAdminProfile initialTab="password" roleType="pharmacist" />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />

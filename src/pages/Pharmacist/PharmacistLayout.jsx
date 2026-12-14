@@ -5,6 +5,7 @@ import NotificationBell from '../../components/NotificationBell'
 import TopbarNavSearch from '../../components/TopbarNavSearch'
 import PharmacistSidebar from './PharmacistSidebar'
 import { pharmacistNavigation } from './pharmacistNavigation'
+import { usePharmacistSettings } from './pharmacistSettingsStorage'
 import '../Admin/AdminSidebar.css'
 import '../Admin/AdminTopbar.css'
 import '../Admin/admin.css'
@@ -17,6 +18,8 @@ function Icon({ children }) {
 
 function PharmacistLayout({ activeLabel, title, subtitle, headerAction, children }) {
   const [open, setOpen] = useState(false)
+  const settings = usePharmacistSettings()
+  const compactTables = settings?.dashboard?.tableDensity === 'compact'
 
   function handleMenuToggle() {
     if (window.innerWidth <= 1024) {
@@ -28,7 +31,10 @@ function PharmacistLayout({ activeLabel, title, subtitle, headerAction, children
   }
 
   return (
-    <div className={`branch-admin-page pharmacist-page${open ? ' branch-admin-sidebar-open' : ''}`}>
+    <div
+      className={`branch-admin-page pharmacist-page${open ? ' branch-admin-sidebar-open' : ''}${compactTables ? ' is-compact-tables' : ''}`}
+      data-table-density={compactTables ? 'compact' : 'comfortable'}
+    >
       <PharmacistSidebar activeLabel={activeLabel} onNavigate={() => setOpen(false)} />
 
       <main className="branch-admin-main pharmacist-main">

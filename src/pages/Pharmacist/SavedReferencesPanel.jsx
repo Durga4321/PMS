@@ -39,8 +39,8 @@ import {
   isRecordReadOnly,
   resolveSafeAttachmentUrl,
 } from './savedReferencesModel'
+import { usePharmacistSettings } from './pharmacistSettingsStorage'
 
-const ROWS_PER_PAGE = 8
 const SERVER_PAGE_SIZE = 50
 
 function formatSavedDateTime(raw) {
@@ -308,12 +308,14 @@ function SavedReferencesPanel({
     [currentTabRecords, debouncedQuery, statusFilter, startDate, endDate]
   )
 
-  const totalPages = Math.max(1, Math.ceil(filteredRecords.length / ROWS_PER_PAGE))
+  const pharmacistSettings = usePharmacistSettings()
+  const rowsPerPage = pharmacistSettings?.dashboard?.itemsPerPage || 8
+  const totalPages = Math.max(1, Math.ceil(filteredRecords.length / rowsPerPage))
   const safePage = Math.min(page, totalPages)
-  const pageStart = (safePage - 1) * ROWS_PER_PAGE
+  const pageStart = (safePage - 1) * rowsPerPage
   const paginatedRecords = useMemo(
-    () => filteredRecords.slice(pageStart, pageStart + ROWS_PER_PAGE),
-    [filteredRecords, pageStart]
+    () => filteredRecords.slice(pageStart, pageStart + rowsPerPage),
+    [filteredRecords, pageStart, rowsPerPage]
   )
 
   const openDraftPreview = useCallback(async (record) => {

@@ -12,6 +12,7 @@ import {
   readStoredToken
 } from '../../config/api'
 import { applyReturnedInventory, returnList } from './returnsModel'
+import { usePharmacistSettings } from './pharmacistSettingsStorage'
 import '../Admin/Medicines.css'
 
 function getName(item) {
@@ -285,13 +286,14 @@ export default function PharmacistMedicines() {
     })
   }, [branchMedicines, deferredQuery, apiError])
 
-  const MEDICINES_PAGE_SIZE = 10
+  const pharmacistSettings = usePharmacistSettings()
+  const MEDICINES_PAGE_SIZE = pharmacistSettings?.dashboard?.itemsPerPage || 10
   const totalPages = Math.max(1, Math.ceil(filteredMedicines.length / MEDICINES_PAGE_SIZE))
   const safePage = Math.min(Math.max(1, currentPage), totalPages)
   const startIndex = (safePage - 1) * MEDICINES_PAGE_SIZE
   const paginatedMedicines = useMemo(
     () => filteredMedicines.slice(startIndex, startIndex + MEDICINES_PAGE_SIZE),
-    [filteredMedicines, startIndex]
+    [filteredMedicines, startIndex, MEDICINES_PAGE_SIZE]
   )
   const endIndex = Math.min(startIndex + paginatedMedicines.length, filteredMedicines.length)
 
