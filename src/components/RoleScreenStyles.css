@@ -37,7 +37,7 @@
 /* Page titles share one scale; greeting cards retain their illustration layout. */
 /* Search fields blend into their surrounding card in every role and theme. */
 :is(.super-admin-shell, .admins-page-shell, .branch-admin-page, .profile-page) :is(
-  .pharmacist-search, .med-search-wrap, .admins-table-search,
+  .pharmacist-search, .med-search-wrap,
   .branch-admin-top-search, .super-admin-topbar-search, .profile-search,
   .pharmacist-filter-search, .sa-search-wrap
 ),
