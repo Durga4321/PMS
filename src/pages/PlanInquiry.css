@@ -32,7 +32,7 @@
 }
 
 .plan-inquiry-header-inner {
-  max-width: 1220px;
+  max-width: 1580px;
   margin: 0 auto;
   width: 100%;
   display: flex;
@@ -70,7 +70,7 @@
   max-width: 1220px;
   width: 100%;
   margin: 0 auto;
-  padding: 10px 24px 14px;
+  padding: 22px 32px 26px;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -80,7 +80,7 @@
 
 .plan-inquiry-title-wrap {
   text-align: center;
-  margin-bottom: 10px;
+  margin-bottom: 20px;
 }
 
 .plan-inquiry-title-wrap .pms-eyebrow {
@@ -101,7 +101,7 @@
 
 .plan-inquiry-title-wrap h1 {
   margin: 0 0 3px;
-  font-size: clamp(19px, 2.1vw, 25px);
+  font-size: clamp(28px, 2.8vw, 38px);
   font-weight: 800;
   font-family: 'Plus Jakarta Sans', sans-serif;
   color: var(--navy);
@@ -111,16 +111,16 @@
 
 .plan-inquiry-title-wrap p {
   margin: 0 auto;
-  max-width: 640px;
-  font-size: 12px;
+  max-width: 850px;
+  font-size: 16px;
   color: #5c7485;
   line-height: 1.35;
 }
 
 .plan-inquiry-layout {
   display: grid;
-  grid-template-columns: 350px 1fr;
-  gap: 18px;
+  grid-template-columns: minmax(380px, 0.78fr) minmax(0, 1.75fr);
+  gap: 22px;
   align-items: stretch;
 }
 
@@ -130,7 +130,7 @@
   background: var(--pms-surface, #ffffff);
   border: 1.5px solid color-mix(in srgb, var(--teal) 22%, #d5ecee);
   border-radius: 13px;
-  padding: 14px 18px;
+  padding: 24px 26px;
   box-shadow: 0 5px 18px color-mix(in srgb, var(--deep) 7%, transparent);
   display: flex;
   flex-direction: column;
@@ -152,7 +152,7 @@
 
 .plan-inquiry-preview-header h2 {
   margin: 0 0 2px;
-  font-size: 18px;
+  font-size: 25px;
   font-weight: 800;
   font-family: 'Plus Jakarta Sans', sans-serif;
   color: var(--navy);
@@ -177,7 +177,7 @@
 }
 
 .plan-inquiry-preview-price strong {
-  font-size: 26px;
+  font-size: 36px;
   font-weight: 800;
   color: var(--navy);
   font-family: 'Plus Jakarta Sans', sans-serif;
@@ -214,7 +214,7 @@
   display: flex;
   align-items: flex-start;
   gap: 7px;
-  font-size: 10.5px;
+  font-size: 14px;
   color: #3b5875;
   line-height: 1.3;
 }
@@ -236,11 +236,11 @@
 
 .plan-inquiry-preview-trust {
   margin-top: auto;
-  padding: 7px 10px;
+  padding: 11px 14px;
   border-radius: 8px;
   background: var(--mint);
   border: 1px solid color-mix(in srgb, var(--teal) 22%, transparent);
-  font-size: 10px;
+  font-size: 13px;
   color: var(--deep);
   line-height: 1.35;
   font-weight: 600;
@@ -252,7 +252,7 @@
   background: var(--pms-surface, #ffffff);
   border: 1px solid color-mix(in srgb, var(--teal) 20%, #d8ebed);
   border-radius: 13px;
-  padding: 14px 20px;
+  padding: 24px 28px;
   box-shadow: 0 5px 18px color-mix(in srgb, var(--deep) 7%, transparent);
 }
 
@@ -264,7 +264,7 @@
 
 .plan-inquiry-form-header h2 {
   margin: 0 0 1px;
-  font-size: 16px;
+  font-size: 23px;
   font-weight: 800;
   color: var(--navy);
   font-family: 'Plus Jakarta Sans', sans-serif;
@@ -272,7 +272,7 @@
 
 .plan-inquiry-form-header p {
   margin: 0;
-  font-size: 11px;
+  font-size: 15px;
   color: #647c8e;
   line-height: 1.3;
 }
@@ -297,7 +297,7 @@
 }
 
 .plan-inquiry-field label {
-  font-size: 10.5px;
+  font-size: 13px;
   font-weight: 700;
   color: #1e3a52;
   line-height: 1.2;
@@ -318,20 +318,22 @@
 
 .plan-inquiry-field input,
 .plan-inquiry-field select {
-  height: 31.5px;
-  min-height: 31.5px;
-  max-height: 31.5px;
-  padding: 0 9px;
+.plan-inquiry-field input,
+.plan-inquiry-field select {
+  height: 42px;
+  min-height: 42px;
+  max-height: 42px;
+  padding: 0 12px;
   border-radius: 7px;
   border: 1px solid #cbdde0;
   background: #fdfefe;
-  font-size: 11.5px;
+  font-size: 14px;
   color: var(--navy);
   font-family: inherit;
   outline: none;
   transition: all 0.2s ease;
   box-sizing: border-box;
-  line-height: 29px;
+  line-height: 40px;
 }
 
 .plan-inquiry-field input:focus,
@@ -346,9 +348,10 @@
   align-items: center;
   gap: 4px;
   padding: 2px;
-  height: 31.5px;
-  min-height: 31.5px;
-  max-height: 31.5px;
+.plan-inquiry-cycle-picker {
+  height: 42px;
+  min-height: 42px;
+  max-height: 42px;
   box-sizing: border-box;
   background: color-mix(in srgb, var(--deep) 8%, transparent);
   border-radius: 7px;
@@ -362,7 +365,7 @@
   background: transparent;
   padding: 0 7px;
   border-radius: 5px;
-  font-size: 10.5px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--navy);
   cursor: pointer;
@@ -381,15 +384,16 @@
 
 .plan-inquiry-submit-btn {
   width: 100%;
-  height: 31.5px;
-  min-height: 31.5px;
-  max-height: 31.5px;
+.plan-inquiry-submit-btn {
+  height: 44px;
+  min-height: 44px;
+  max-height: 44px;
   margin: 0;
   border: none;
   border-radius: 7px;
   background: var(--pms-gradient, linear-gradient(135deg, var(--teal), var(--deep)));
   color: #ffffff;
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 800;
   font-family: 'Plus Jakarta Sans', sans-serif;
   cursor: pointer;

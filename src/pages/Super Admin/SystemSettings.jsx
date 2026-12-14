@@ -95,6 +95,9 @@ function SystemSettings() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [showPlatformSecret, setShowPlatformSecret] = useState(false)
   const [platformPayment, setPlatformPayment] = useState({ environment: 'Test', cashfreeAppId: '', cashfreeSecretKey: '' })
+  const [platformBankDetails, setPlatformBankDetails] = useState({ accountHolder: '', bankName: '', accountNumber: '', ifsc: '', branchCity: '', upiVpa: '' })
+  const [platformBankConfigured, setPlatformBankConfigured] = useState(false)
+  const [platformBankMaskedAccount, setPlatformBankMaskedAccount] = useState('')
   const [platformCredentialsConfigured, setPlatformCredentialsConfigured] = useState(false)
   const [platformPaymentLoading, setPlatformPaymentLoading] = useState(false)
   const [platformPaymentVerifying, setPlatformPaymentVerifying] = useState(false)
@@ -154,6 +157,17 @@ function SystemSettings() {
           cashfreeSecretKey: '',
         })
         setPlatformCredentialsConfigured(Boolean(profile.credentialsConfigured))
+        const bank = profile.bankDetails || {}
+        setPlatformBankConfigured(Boolean(bank.configured))
+        setPlatformBankMaskedAccount(bank.maskedAccountNumber || '')
+        setPlatformBankDetails({
+          accountHolder: bank.accountHolder || '',
+          bankName: bank.bankName || '',
+          accountNumber: '',
+          ifsc: bank.ifsc || '',
+          branchCity: bank.branchCity || '',
+          upiVpa: bank.upiVpa || '',
+        })
       })
       .catch((requestError) => {
         if (active) setError(requestError?.message || 'Could not load the platform Cashfree configuration.')
@@ -231,12 +245,25 @@ function SystemSettings() {
           environment: platformPayment.environment,
           cashfreeAppId: platformPayment.cashfreeAppId.trim(),
           cashfreeSecretKey: platformPayment.cashfreeSecretKey.trim() || null,
+          bankDetails: (platformBankConfigured || Object.values(platformBankDetails).some((value) => String(value || '').trim())) ? {
+            ...platformBankDetails,
+            accountHolder: platformBankDetails.accountHolder.trim(),
+            bankName: platformBankDetails.bankName.trim(),
+            accountNumber: platformBankDetails.accountNumber.trim() || null,
+            ifsc: platformBankDetails.ifsc.trim().toUpperCase(),
+            branchCity: platformBankDetails.branchCity.trim() || null,
+            upiVpa: platformBankDetails.upiVpa.trim() || null,
+          } : null,
         })
         const profile = unwrap(response)
         setPlatformCredentialsConfigured(Boolean(profile.credentialsConfigured))
         setPlatformPayment((current) => ({ ...current, cashfreeSecretKey: '' }))
-        setFeedback('Platform Cashfree settings saved securely.')
-        showToast('Platform Cashfree settings saved.', 'success')
+        const bank = profile.bankDetails || {}
+        setPlatformBankConfigured(Boolean(bank.configured))
+        setPlatformBankMaskedAccount(bank.maskedAccountNumber || platformBankMaskedAccount)
+        setPlatformBankDetails((current) => ({ ...current, accountNumber: '' }))
+        setFeedback('Platform Cashfree and settlement bank settings saved securely.')
+        showToast('Platform payment settings saved.', 'success')
       } catch (requestError) {
         const message = requestError?.message || 'Could not save platform Cashfree settings.'
         setError(message)
@@ -571,6 +598,21 @@ function SystemSettings() {
                      <span className="settings-control"><SettingsIcon name="secretKey" /><input id="platform-cashfree-secret" type={showPlatformSecret ? 'text' : 'password'} autoComplete="new-password" value={platformPayment.cashfreeSecretKey} onChange={(event) => setPlatformPayment((current) => ({ ...current, cashfreeSecretKey: event.target.value }))} placeholder={platformCredentialsConfigured ? 'Leave blank to keep the saved key' : 'Enter Cashfree Secret Key'} /><button className="settings-password-toggle" type="button" onClick={() => setShowPlatformSecret((visible) => !visible)} aria-label={showPlatformSecret ? 'Hide Cashfree secret key' : 'Show Cashfree secret key'}>{showPlatformSecret ? 'Hide' : 'Show'}</button></span>
                      <small className="platform-cashfree-help">The secret is sent only to the protected Super Admin API and is not stored in browser settings.</small>
                    </div>
+                   <section className="settings-wide platform-settlement-bank" aria-labelledby="platform-bank-heading">
+                     <div className="platform-settlement-bank-heading">
+                       <div><h3 id="platform-bank-heading">Settlement Bank Details</h3><p>Enter the payout account associated with your Cashfree merchant account. Cashfree must also have this account verified for settlements.</p></div>
+                       {platformBankConfigured ? <span className="platform-bank-saved">Saved {platformBankMaskedAccount}</span> : <span className="platform-bank-not-saved">Not configured</span>}
+                     </div>
+                     <div className="platform-bank-grid">
+                       <label className="settings-field"><span className="settings-field-label">Account Holder Name</span><span className="settings-control"><input autoComplete="off" value={platformBankDetails.accountHolder} onChange={(event) => setPlatformBankDetails((current) => ({ ...current, accountHolder: event.target.value }))} placeholder="Name on bank account" /></span></label>
+                       <label className="settings-field"><span className="settings-field-label">Bank Name</span><span className="settings-control"><input autoComplete="off" value={platformBankDetails.bankName} onChange={(event) => setPlatformBankDetails((current) => ({ ...current, bankName: event.target.value }))} placeholder="e.g. State Bank of India" /></span></label>
+                       <label className="settings-field"><span className="settings-field-label">Account Number</span><span className="settings-control"><input type="password" inputMode="numeric" autoComplete="new-password" maxLength={34} value={platformBankDetails.accountNumber} onChange={(event) => setPlatformBankDetails((current) => ({ ...current, accountNumber: event.target.value.replace(/\D/g, '').slice(0, 34) }))} placeholder={platformBankConfigured ? `Leave blank to retain ${platformBankMaskedAccount}` : 'Enter bank account number'} /></span></label>
+                       <label className="settings-field"><span className="settings-field-label">IFSC Code</span><span className="settings-control"><input autoComplete="off" maxLength={11} value={platformBankDetails.ifsc} onChange={(event) => setPlatformBankDetails((current) => ({ ...current, ifsc: event.target.value.toUpperCase().replace(/\s/g, '') }))} placeholder="e.g. SBIN0001234" /></span></label>
+                       <label className="settings-field"><span className="settings-field-label">Branch City</span><span className="settings-control"><input autoComplete="off" value={platformBankDetails.branchCity} onChange={(event) => setPlatformBankDetails((current) => ({ ...current, branchCity: event.target.value }))} placeholder="City" /></span></label>
+                       <label className="settings-field"><span className="settings-field-label">UPI VPA (Optional)</span><span className="settings-control"><input autoComplete="off" value={platformBankDetails.upiVpa} onChange={(event) => setPlatformBankDetails((current) => ({ ...current, upiVpa: event.target.value }))} placeholder="business@bank" /></span></label>
+                     </div>
+                     <small className="platform-cashfree-help">The account number is encrypted by the backend. Only its last four digits are returned to this screen. Saving these details does not update the bank account in Cashfree automatically.</small>
+                   </section>
                    <div className="settings-wide platform-cashfree-footer">
                      <span>Verify the merchant credentials before switching to Live payments.</span>
                      <button className="settings-verify-button" type="button" onClick={verifyPlatformGateway} disabled={platformPaymentVerifying || saving || !platformCredentialsConfigured}>

@@ -19,12 +19,24 @@ import {
   rejectSubscriptionRequest,
   resendSubscriptionInvitation,
 } from '../../services/planInquiryService'
+import {
+  getPlatformPaymentSettings,
+  updatePlatformPaymentSettings,
+  verifyPlatformPaymentSettings,
+} from '../../config/api'
 import './SubscriptionPlans.css'
 
 export default function SubscriptionPlans() {
   const { showToast } = useToast()
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [activeTab, setActiveTab] = useState('plans') // 'plans' | 'requests'
+  const [activeTab, setActiveTab] = useState('plans') // 'plans' | 'requests' | 'payment'
+  const [platformPayment, setPlatformPayment] = useState({ environment: 'Test', cashfreeAppId: '', cashfreeSecretKey: '' })
+  const [platformPaymentConfigured, setPlatformPaymentConfigured] = useState(false)
+  const [platformPaymentLoading, setPlatformPaymentLoading] = useState(false)
+  const [platformPaymentSaving, setPlatformPaymentSaving] = useState(false)
+  const [platformPaymentVerifying, setPlatformPaymentVerifying] = useState(false)
+  const [platformPaymentFeedback, setPlatformPaymentFeedback] = useState('')
+  const [showPlatformSecret, setShowPlatformSecret] = useState(false)
 
   // Live Subscription Plans state from GET /api/pharmacy-subscriptions/plans
   const [plans, setPlans] = useState([])
@@ -93,6 +105,69 @@ export default function SubscriptionPlans() {
       setLoadingRequests(false)
     }
   }
+
+  async function loadPlatformPayment() {
+    setPlatformPaymentLoading(true)
+    setPlatformPaymentFeedback('')
+    try {
+      const response = await getPlatformPaymentSettings()
+      const profile = response?.data?.data || response?.data || response || {}
+      setPlatformPayment({
+        environment: profile.environment === 'Live' ? 'Live' : 'Test',
+        cashfreeAppId: profile.cashfreeAppId || '',
+        cashfreeSecretKey: '',
+      })
+      setPlatformPaymentConfigured(Boolean(profile.credentialsConfigured))
+    } catch (error) {
+      setPlatformPaymentFeedback(formatApiError(error, 'Could not load the platform Cashfree account.'))
+    } finally {
+      setPlatformPaymentLoading(false)
+    }
+  }
+
+  async function savePlatformPayment(event) {
+    event.preventDefault()
+    setPlatformPaymentSaving(true)
+    setPlatformPaymentFeedback('')
+    try {
+      const response = await updatePlatformPaymentSettings({
+        environment: platformPayment.environment,
+        cashfreeAppId: platformPayment.cashfreeAppId.trim(),
+        cashfreeSecretKey: platformPayment.cashfreeSecretKey.trim() || null,
+      })
+      const profile = response?.data?.data || response?.data || response || {}
+      setPlatformPaymentConfigured(Boolean(profile.credentialsConfigured))
+      setPlatformPayment((current) => ({ ...current, cashfreeSecretKey: '' }))
+      setPlatformPaymentFeedback('Cashfree is configured for public pharmacy subscriptions. Payments are verified by the backend before account activation.')
+      showToast('Subscription Cashfree settings saved successfully.', 'success')
+    } catch (error) {
+      const message = formatApiError(error, 'Could not save Cashfree settings.')
+      setPlatformPaymentFeedback(message)
+      showToast(message, 'error')
+    } finally {
+      setPlatformPaymentSaving(false)
+    }
+  }
+
+  async function verifyPlatformGateway() {
+    setPlatformPaymentVerifying(true)
+    setPlatformPaymentFeedback('')
+    try {
+      await verifyPlatformPaymentSettings()
+      setPlatformPaymentFeedback('Cashfree merchant credentials verified successfully.')
+      showToast('Cashfree credentials verified.', 'success')
+    } catch (error) {
+      const message = formatApiError(error, 'Cashfree credential verification failed.')
+      setPlatformPaymentFeedback(message)
+      showToast(message, 'error')
+    } finally {
+      setPlatformPaymentVerifying(false)
+    }
+  }
+
+  useEffect(() => {
+    if (activeTab === 'payment') loadPlatformPayment()
+  }, [activeTab])
 
   useEffect(() => {
     loadPlans()
@@ -430,7 +505,54 @@ export default function SubscriptionPlans() {
                 <span style={{ marginLeft: '6px', fontSize: '11px', color: '#64748b' }}>({requests.length})</span>
               )}
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'payment'}
+              className={`sub-nav-tab ${activeTab === 'payment' ? 'active' : ''}`}
+              onClick={() => setActiveTab('payment')}
+            >
+              Cashfree Payments
+            </button>
           </div>
+
+          {activeTab === 'payment' && (
+            <section className="sub-platform-payment-card">
+              <header>
+                <div>
+                  <h2>Subscription Payment Gateway</h2>
+                  <p>Configure the Cashfree merchant account used by pharmacies purchasing plans from the landing page.</p>
+                </div>
+                <span className={`sub-payment-state ${platformPaymentConfigured ? 'configured' : ''}`}>
+                  {platformPaymentConfigured ? 'Cashfree configured' : 'Setup required'}
+                </span>
+              </header>
+              {platformPaymentLoading ? <p className="sub-payment-message">Loading platform payment settings…</p> : (
+                <form onSubmit={savePlatformPayment}>
+                  <div className="sub-payment-grid">
+                    <label>Environment
+                      <select value={platformPayment.environment} onChange={(event) => setPlatformPayment((current) => ({ ...current, environment: event.target.value }))}>
+                        <option value="Test">Test / Sandbox</option><option value="Live">Live / Production</option>
+                      </select>
+                    </label>
+                    <label>Cashfree App ID
+                      <input autoComplete="off" value={platformPayment.cashfreeAppId} onChange={(event) => setPlatformPayment((current) => ({ ...current, cashfreeAppId: event.target.value }))} placeholder="Enter Cashfree App ID" required />
+                    </label>
+                    <label>Cashfree Secret Key
+                      <input type={showPlatformSecret ? 'text' : 'password'} autoComplete="new-password" value={platformPayment.cashfreeSecretKey} onChange={(event) => setPlatformPayment((current) => ({ ...current, cashfreeSecretKey: event.target.value }))} placeholder={platformPaymentConfigured ? 'Leave blank to keep the saved key' : 'Enter Cashfree Secret Key'} required={!platformPaymentConfigured} />
+                    </label>
+                  </div>
+                  <p className="sub-payment-hint">The secret is write-only and encrypted on the server. The platform merchant receives plan subscription payments; pharmacy checkout credentials remain separate.</p>
+                  {platformPaymentFeedback && <p className="sub-payment-message" role="status">{platformPaymentFeedback}</p>}
+                  <div className="sub-payment-actions">
+                    <button type="button" className="sub-btn sub-btn-secondary" onClick={() => setShowPlatformSecret((visible) => !visible)}>{showPlatformSecret ? 'Hide Secret' : 'Show Secret'}</button>
+                    <button type="button" className="sub-btn sub-btn-secondary" onClick={verifyPlatformGateway} disabled={!platformPaymentConfigured || platformPaymentVerifying || platformPaymentSaving}>{platformPaymentVerifying ? 'Verifying…' : 'Verify Cashfree'}</button>
+                    <button type="submit" className="sub-btn sub-btn-primary" disabled={platformPaymentSaving || platformPaymentLoading}>{platformPaymentSaving ? 'Saving…' : 'Save Gateway Settings'}</button>
+                  </div>
+                </form>
+              )}
+            </section>
+          )}
 
           {/* TAB 1: SUBSCRIPTION PLANS (SUPER ADMIN VIEW) */}
           {activeTab === 'plans' && (

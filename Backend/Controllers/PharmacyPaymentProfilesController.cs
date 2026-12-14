@@ -105,6 +105,23 @@ public sealed class PharmacyPaymentProfilesController(
             return BadRequest(new { message = "A valid Cashfree App ID is required." });
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var profile = await Edit(PlatformScope, ct);
+        var credentialsRotating = profile.PlatformAppId != appId || profile.PlatformEnvironment != request.Environment;
+        if (!string.IsNullOrWhiteSpace(request.CashfreeSecretKey) && profile.EncryptedPlatformSecret != null)
+        {
+            try
+            {
+                credentialsRotating |= !string.Equals(cashfree.Decrypt(profile.EncryptedPlatformSecret),
+                    request.CashfreeSecretKey.Trim(), StringComparison.Ordinal);
+            }
+            catch (Exception ex) when (ex is CryptographicException or FormatException or InvalidOperationException)
+            {
+                credentialsRotating = true;
+            }
+        }
+        if (credentialsRotating && await db.PharmacySubscriptionRequests.AsNoTracking().AnyAsync(x =>
+                x.Status == "AwaitingPayment" && x.PaymentReference != null &&
+                x.PaymentReference.StartsWith(PharmacySubscriptionCashfree.ReferencePrefix), ct))
+            return Conflict(new { message = "Resolve pending subscription payments before rotating platform Cashfree credentials." });
         if (string.IsNullOrWhiteSpace(request.CashfreeSecretKey) &&
             (profile.EncryptedPlatformSecret == null || profile.PlatformAppId != appId ||
              profile.PlatformEnvironment != request.Environment))
