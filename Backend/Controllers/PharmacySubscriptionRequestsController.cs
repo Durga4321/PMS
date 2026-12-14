@@ -147,14 +147,14 @@ public sealed class PharmacySubscriptionRequestsController(
     [HttpPost(PharmacySubscriptionCashfree.WebhookPath)]
     public async Task<IActionResult> PaymentWebhook(CancellationToken ct)
     {
-        if (!gateway.IsOrderGatewayConfigured)
+        if (!await gateway.IsOrderGatewayConfiguredAsync(ct))
             return StatusCode(503);
 
         using var body = new MemoryStream();
         await Request.Body.CopyToAsync(body, ct);
         var raw = body.ToArray();
-        if (!PmsCashfreeSupport.VerifyWebhook(raw, Request.Headers["x-webhook-timestamp"].ToString(),
-            Request.Headers["x-webhook-signature"].ToString(), gateway.Secret!))
+        if (!await gateway.VerifyWebhookAsync(raw, Request.Headers["x-webhook-timestamp"].ToString(),
+            Request.Headers["x-webhook-signature"].ToString(), ct))
             return Unauthorized();
 
         string? orderId = null;
@@ -204,7 +204,7 @@ public sealed class PharmacySubscriptionRequestsController(
     {
         if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var reviewerId))
             return Unauthorized();
-        if (!gateway.IsConfigured || !TryInvitePage(out _))
+        if (!await gateway.IsConfiguredAsync(ct) || !TryInvitePage(out _))
             return StatusCode(503, new { message = "Configure the platform Cashfree credentials, public API URL and invitation URL first." });
 
         var request = await db.PharmacySubscriptionRequests.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
@@ -280,7 +280,7 @@ public sealed class PharmacySubscriptionRequestsController(
         if (request.Status != "AwaitingPayment" || request.PaymentReference?.StartsWith(PharmacySubscriptionCashfree.ReferencePrefix, StringComparison.Ordinal) != true)
             return Conflict(new { message = "This request is not awaiting a Cashfree payment." });
 
-        if (!gateway.IsConfigured)
+        if (!await gateway.IsConfiguredAsync(ct))
             return StatusCode(503, new { message = "Configure the platform Cashfree credentials." });
 
         CashfreeLink? link;

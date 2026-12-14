@@ -241,7 +241,7 @@
 
 /* Section tabs replace the vertically stacked settings cards. */
 .settings-layout-container { gap: 14px; }
-.settings-tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.settings-tabs { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; }
 .settings-tabs [role="tab"] { min-width: 0; min-height: 48px; padding: 10px 12px; border: 1px solid var(--pms-border, #cbd5e1); border-radius: 10px; background: var(--pms-surface, #fff); color: var(--pms-text, #183044); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
 .settings-tabs [aria-selected="true"] { background: var(--pms-accent-strong, #007d79); border-color: var(--pms-accent-strong, #007d79); color: #fff; }
 .settings-tabs [role="tab"]:hover { border-color: var(--pms-accent-strong, #007d79); }
@@ -263,3 +263,21 @@
 .settings-form-group select option { background: var(--pms-surface, #fff); color: var(--pms-text, #183044); }
 @media (max-width: 900px) { .settings-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .settings-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } .settings-layout-container .settings-form-group { grid-column: auto !important; } }
+
+.admin-payment-intro { margin: -4px 0 14px; color: var(--pms-muted, #64748b); font-size: 13px; line-height: 1.55; }
+.admin-payment-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; padding: 11px 14px; border: 1px solid var(--pms-border, #dbe5ef); border-radius: 10px; background: var(--pms-page-bg, #f8fafc); color: var(--pms-text, #1e293b); font-size: 13px; font-weight: 700; }
+.admin-payment-status-dot { width: 9px; height: 9px; border-radius: 50%; background: #f59e0b; }
+.admin-payment-status-dot.is-ready { background: #10b981; }
+.admin-payment-bank-status { margin-left: auto; color: var(--pms-muted, #64748b); font-size: 12px; font-weight: 600; }
+.admin-payment-grid { margin-bottom: 16px; }
+.admin-payment-grid small { margin-left: 5px; color: var(--pms-muted, #64748b); font-weight: 500; }
+.admin-secret-actions { align-self: end; display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--pms-muted, #64748b); font-size: 12px; }
+.admin-payment-subheading { margin: 22px 0 9px; color: var(--pms-text, #0f172a); font-size: 14px; font-weight: 750; }
+.admin-payment-methods { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 9px; margin: 0 0 18px; }
+.admin-payment-method { display: flex; align-items: center; gap: 9px; min-height: 42px; padding: 8px 11px; border: 1px solid var(--pms-border, #e2e8f0); border-radius: 9px; background: var(--pms-surface, #fff); color: var(--pms-text, #334155); font-size: 13px; font-weight: 600; cursor: pointer; }
+.admin-payment-method input { width: 16px; height: 16px; accent-color: var(--pms-accent-strong, #007d79); }
+.admin-payment-feedback { margin: 14px 0 0; padding: 10px 12px; border-radius: 8px; background: color-mix(in srgb, var(--pms-accent, #0bb5aa) 10%, white); color: var(--pms-accent-strong, #007d79); font-size: 13px; line-height: 1.45; }
+.admin-payment-savebar { display: flex; justify-content: flex-end; gap: 10px; }
+.admin-payment-secondary { min-height: 38px; padding: 0 16px; border: 1px solid var(--pms-border, #cbd5e1); border-radius: 9px; background: var(--pms-surface, #fff); color: var(--pms-text, #334155); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.admin-payment-secondary:disabled { opacity: .55; cursor: not-allowed; }
+@media (max-width: 640px) { .admin-payment-bank-status { width: 100%; margin-left: 17px; } .admin-payment-savebar { flex-direction: column-reverse; } .admin-payment-savebar button { width: 100%; } .admin-secret-actions { align-items: flex-start; flex-direction: column; } }

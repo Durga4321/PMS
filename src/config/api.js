@@ -3928,6 +3928,15 @@ export const updatePlatformPaymentSettings = (payload, options = {}) =>
 export const verifyPlatformPaymentSettings = (options = {}) =>
   request('payment-settings/platform/verify', { ...options, authRole: 'superAdmin', method: 'POST' })
 
+export const getPharmacyGatewaySettings = () =>
+  request('payment-settings/pharmacy')
+export const updatePharmacyGatewaySettings = (payload) =>
+  request('payment-settings/pharmacy', { method: 'PUT', body: JSON.stringify(apiPayload(payload)) })
+export const getPharmacyBankDetails = () =>
+  request('payment-settings/pharmacy/bank-details')
+export const updatePharmacyBankDetails = (payload) =>
+  request('payment-settings/pharmacy/bank-details', { method: 'PUT', body: JSON.stringify(apiPayload(payload)) })
+
 export const listBranchPaymentSettings = (params = {}) =>
   request(`payment-settings/branches${queryString(params)}`)
 export const getBranchPaymentSettings = (branchId) =>

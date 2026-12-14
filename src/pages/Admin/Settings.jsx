@@ -2,10 +2,14 @@ import { useEffect, useState } from 'react'
 import { useToast } from '../../components/ToastProvider'
 import { LANGUAGES, setLanguage, useLanguage } from '../../i18n/language'
 import AdminLayout from './AdminLayout'
-import { getPharmacySettings, updatePharmacySettings, getPharmacyAdminAssignmentStatus, scopedKey } from '../../config/api'
+import {
+  getPharmacySettings, updatePharmacySettings, getPharmacyAdminAssignmentStatus, scopedKey,
+  getPharmacyGatewaySettings, updatePharmacyGatewaySettings, getPharmacyBankDetails, updatePharmacyBankDetails,
+  listBranchPaymentSettings, verifyBranchPaymentSettings,
+} from '../../config/api'
 import './Settings.css'
 
-const SETTINGS_TABS = ['Pharmacy Information', 'Business Settings', 'Inventory Settings', 'Sales & Purchase', 'Notifications', 'Language']
+const SETTINGS_TABS = ['Pharmacy Information', 'Business Settings', 'Inventory Settings', 'Sales & Purchase', 'Notifications', 'Payment Gateway', 'Language']
 
 const digitsOnly = (value, limit = 10) => String(value || '').replace(/\D/g, '').slice(0, limit)
 
@@ -113,12 +117,71 @@ export default function Settings() {
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [activeTab, setActiveTab] = useState(0)
+  const [paymentLoading, setPaymentLoading] = useState(false)
+  const [paymentConfigured, setPaymentConfigured] = useState(false)
+  const [paymentSaving, setPaymentSaving] = useState(false)
+  const [paymentVerifying, setPaymentVerifying] = useState(false)
+  const [paymentSettings, setPaymentSettings] = useState({
+    merchantName: '', environment: 'Test', cashfreeAppId: '', cashfreeSecretKey: '', cashfreeWebhookSecret: '',
+    cash: true, upi: true, card: true, creditCard: true, debitCard: true, netBanking: false,
+    bankTransfer: true, allowPartialPayments: true,
+  })
+  const [bankDetails, setBankDetails] = useState({ accountHolder: '', bankName: '', accountNumber: '', ifsc: '', branchCity: '', upiVpa: '' })
+  const [bankConfigured, setBankConfigured] = useState(false)
+  const [bankAccountMasked, setBankAccountMasked] = useState('')
+  const [showGatewaySecrets, setShowGatewaySecrets] = useState(false)
+  const [paymentFeedback, setPaymentFeedback] = useState('')
   
   const [settings, setSettings] = useState(getInitialSettings)
 
   useEffect(() => {
     loadSettings()
   }, [])
+
+  useEffect(() => {
+    if (activeTab !== 5) return undefined
+    let active = true
+    setPaymentLoading(true)
+    setPaymentFeedback('')
+    Promise.all([getPharmacyGatewaySettings(), getPharmacyBankDetails()])
+      .then(([gatewayResponse, bankResponse]) => {
+        if (!active) return
+        const gateway = gatewayResponse?.data || gatewayResponse || {}
+        const methods = gateway.methods || {}
+        setPaymentConfigured(Boolean(gateway.configured))
+        setPaymentSettings((current) => ({
+          ...current,
+          merchantName: gateway.merchantName || settings.pharmacyName || '',
+          environment: gateway.environment === 'Live' ? 'Live' : 'Test',
+          cashfreeAppId: gateway.cashfreeAppId || '',
+          cashfreeSecretKey: '',
+          cashfreeWebhookSecret: '',
+          cash: methods.cash ?? true,
+          upi: methods.upi ?? true,
+          card: methods.card ?? true,
+          creditCard: methods.creditCard ?? true,
+          debitCard: methods.debitCard ?? true,
+          netBanking: methods.netBanking ?? false,
+          bankTransfer: methods.bankTransfer ?? true,
+          allowPartialPayments: gateway.allowPartialPayments ?? true,
+        }))
+        const bank = bankResponse?.data || bankResponse || {}
+        setBankConfigured(Boolean(bank.configured))
+        setBankAccountMasked(bank.maskedAccountNumber || '')
+        setBankDetails((current) => ({
+          ...current,
+          accountHolder: bank.accountHolder || '',
+          bankName: bank.bankName || '',
+          accountNumber: '',
+          ifsc: bank.ifsc || '',
+          branchCity: bank.branchCity || '',
+          upiVpa: bank.upiVpa || '',
+        }))
+      })
+      .catch((error) => { if (active) setPaymentFeedback(error?.message || 'Could not load payment gateway settings.') })
+      .finally(() => { if (active) setPaymentLoading(false) })
+    return () => { active = false }
+  }, [activeTab])
 
   async function loadSettings() {
     setLoading(true)
@@ -187,6 +250,10 @@ export default function Settings() {
 
   async function handleSave(event) {
     event.preventDefault()
+    if (activeTab === 5) {
+      await savePaymentConfiguration()
+      return
+    }
     setSaving(true)
 
     const cleanStatus = settings.status === 'Inactive' ? 'Inactive' : 'Active'
@@ -398,6 +465,73 @@ export default function Settings() {
     }
   }
 
+  async function savePaymentConfiguration() {
+    setPaymentSaving(true)
+    setPaymentFeedback('')
+    try {
+      const response = await updatePharmacyGatewaySettings({
+        ...paymentSettings,
+        merchantName: paymentSettings.merchantName.trim(),
+        cashfreeAppId: paymentSettings.cashfreeAppId.trim() || null,
+        cashfreeSecretKey: paymentSettings.cashfreeSecretKey.trim() || null,
+        cashfreeWebhookSecret: paymentSettings.cashfreeWebhookSecret.trim() || null,
+      })
+      const gateway = response?.data || response || {}
+      setPaymentConfigured(Boolean(gateway.configured ?? true))
+      setPaymentSettings((current) => ({ ...current, cashfreeSecretKey: '', cashfreeWebhookSecret: '' }))
+
+      const hasBankFields = Object.entries(bankDetails).some(([key, value]) => key !== 'accountNumber' && String(value || '').trim()) || bankDetails.accountNumber.trim()
+      if (hasBankFields) {
+        const bankResponse = await updatePharmacyBankDetails({
+          ...bankDetails,
+          accountHolder: bankDetails.accountHolder.trim(),
+          bankName: bankDetails.bankName.trim(),
+          accountNumber: bankDetails.accountNumber.trim() || null,
+          ifsc: bankDetails.ifsc.trim().toUpperCase(),
+          branchCity: bankDetails.branchCity.trim() || null,
+          upiVpa: bankDetails.upiVpa.trim() || null,
+        })
+        const bank = bankResponse?.data || bankResponse || {}
+        setBankConfigured(Boolean(bank.configured ?? true))
+        setBankAccountMasked(bank.maskedAccountNumber || bankAccountMasked)
+        setBankDetails((current) => ({ ...current, accountNumber: '' }))
+      }
+      setPaymentFeedback('Payment gateway settings saved. Cashfree payments will settle to the merchant account configured with Cashfree.')
+      showToast('Payment gateway settings saved successfully.')
+    } catch (error) {
+      const message = error?.message || 'Could not save payment gateway settings.'
+      setPaymentFeedback(message)
+      showToast(message, 'error')
+    } finally {
+      setPaymentSaving(false)
+    }
+  }
+
+  async function verifyPaymentGateway() {
+    const assignment = readStoredValue('pharmacyAdminAssignment') || {}
+    const branch = assignment.branch || {}
+    setPaymentVerifying(true)
+    setPaymentFeedback('')
+    try {
+      let branchId = assignment.branchId || assignment.publicBranchId || branch.branchId || branch.publicId
+      if (!branchId) {
+        const branchesResponse = await listBranchPaymentSettings()
+        const branches = branchesResponse?.data?.items || branchesResponse?.items || []
+        branchId = branches[0]?.branchId
+      }
+      if (!branchId) throw new Error('No branch was found for this pharmacy, so Cashfree could not be verified.')
+      await verifyBranchPaymentSettings(branchId)
+      setPaymentFeedback('Cashfree merchant credentials verified successfully.')
+      showToast('Cashfree credentials verified successfully.')
+    } catch (error) {
+      const message = error?.message || 'Cashfree credential verification failed.'
+      setPaymentFeedback(message)
+      showToast(message, 'error')
+    } finally {
+      setPaymentVerifying(false)
+    }
+  }
+
   const handleChange = (key, value) => {
     setSettings((prev) => {
       const next = { ...prev, [key]: value }
@@ -440,7 +574,49 @@ export default function Settings() {
                     }}>{label}</button>
                 ))}
               </div>
-              {activeTab === 5 && <section className="settings-section-card" role="tabpanel" id="settings-panel-5" aria-labelledby="settings-tab-5" tabIndex={0}>
+              {activeTab === 5 && <section className="settings-section-card admin-payment-settings" role="tabpanel" id="settings-panel-5" aria-labelledby="settings-tab-5" tabIndex={0}>
+                <h2>Cashfree Payment Gateway</h2>
+                {paymentLoading ? <p className="settings-status-msg">Loading payment settings...</p> : <>
+                  <p className="admin-payment-intro">Configure the pharmacy merchant account used by pharmacist checkout. Cashfree settles collected payments to the bank account registered in this merchant account.</p>
+                  <div className="admin-payment-status">
+                    <span className={`admin-payment-status-dot ${paymentConfigured ? 'is-ready' : ''}`} />
+                    {paymentConfigured ? 'Gateway configuration found' : 'Cashfree merchant account not configured'}
+                    {bankConfigured && <span className="admin-payment-bank-status">Bank details saved {bankAccountMasked ? `(${bankAccountMasked})` : ''}</span>}
+                  </div>
+                  <div className="settings-form-grid admin-payment-grid">
+                    <div className="settings-form-group"><label htmlFor="admin-cashfree-merchant">Merchant / Pharmacy Name</label><input id="admin-cashfree-merchant" type="text" value={paymentSettings.merchantName} onChange={(event) => setPaymentSettings((current) => ({ ...current, merchantName: event.target.value }))} placeholder={settings.pharmacyName || 'Pharmacy merchant name'} required /></div>
+                    <div className="settings-form-group"><label htmlFor="admin-cashfree-environment">Cashfree Environment</label><select id="admin-cashfree-environment" value={paymentSettings.environment} onChange={(event) => setPaymentSettings((current) => ({ ...current, environment: event.target.value }))}><option value="Test">Test / Sandbox</option><option value="Live">Live / Production</option></select></div>
+                    <div className="settings-form-group"><label htmlFor="admin-cashfree-appid">Cashfree App ID</label><input id="admin-cashfree-appid" type="text" autoComplete="off" value={paymentSettings.cashfreeAppId} onChange={(event) => setPaymentSettings((current) => ({ ...current, cashfreeAppId: event.target.value }))} placeholder="Enter Cashfree App ID" /></div>
+                    <div className="settings-form-group"><label htmlFor="admin-cashfree-secret">Cashfree Secret Key</label><input id="admin-cashfree-secret" type={showGatewaySecrets ? 'text' : 'password'} autoComplete="new-password" value={paymentSettings.cashfreeSecretKey} onChange={(event) => setPaymentSettings((current) => ({ ...current, cashfreeSecretKey: event.target.value }))} placeholder={paymentConfigured ? 'Leave blank to keep the saved secret' : 'Enter Cashfree Secret Key'} /></div>
+                    <div className="settings-form-group"><label htmlFor="admin-cashfree-webhook">Webhook Secret</label><input id="admin-cashfree-webhook" type={showGatewaySecrets ? 'text' : 'password'} autoComplete="new-password" value={paymentSettings.cashfreeWebhookSecret} onChange={(event) => setPaymentSettings((current) => ({ ...current, cashfreeWebhookSecret: event.target.value }))} placeholder="Optional; leave blank to retain saved secret" /></div>
+                    <div className="settings-form-group admin-secret-actions"><span>Secrets are write-only and encrypted by the server.</span><button type="button" className="admin-payment-secondary" onClick={() => setShowGatewaySecrets((visible) => !visible)}>{showGatewaySecrets ? 'Hide secrets' : 'Show secrets'}</button></div>
+                  </div>
+                  <h3 className="admin-payment-subheading">Accepted Payment Methods</h3>
+                  <div className="admin-payment-methods">
+                    {[
+                      ['cash', 'Cash at Counter'], ['upi', 'UPI / Cashfree QR'], ['card', 'Cards'],
+                      ['creditCard', 'Credit Cards'], ['debitCard', 'Debit Cards'], ['netBanking', 'Net Banking'],
+                      ['bankTransfer', 'Bank Transfer'], ['allowPartialPayments', 'Allow Partial Payments'],
+                    ].map(([key, label]) => <label key={key} className="admin-payment-method"><input type="checkbox" checked={Boolean(paymentSettings[key])} onChange={(event) => setPaymentSettings((current) => ({ ...current, [key]: event.target.checked }))} /><span>{label}</span></label>)}
+                  </div>
+                  <h3 className="admin-payment-subheading">Bank Transfer Details</h3>
+                  <p className="admin-payment-intro">These details are shown to customers who choose bank transfer. The account number is encrypted and only shown here in masked form after saving.</p>
+                  <div className="settings-form-grid admin-payment-grid">
+                    <div className="settings-form-group"><label htmlFor="admin-bank-holder">Account Holder</label><input id="admin-bank-holder" type="text" value={bankDetails.accountHolder} onChange={(event) => setBankDetails((current) => ({ ...current, accountHolder: event.target.value }))} placeholder="Account holder name" /></div>
+                    <div className="settings-form-group"><label htmlFor="admin-bank-name">Bank Name</label><input id="admin-bank-name" type="text" value={bankDetails.bankName} onChange={(event) => setBankDetails((current) => ({ ...current, bankName: event.target.value }))} placeholder="Bank name" /></div>
+                    <div className="settings-form-group"><label htmlFor="admin-bank-account">Account Number {bankAccountMasked && <small>Saved: {bankAccountMasked}</small>}</label><input id="admin-bank-account" type="password" inputMode="numeric" autoComplete="off" value={bankDetails.accountNumber} onChange={(event) => setBankDetails((current) => ({ ...current, accountNumber: event.target.value.replace(/\D/g, '').slice(0, 34) }))} placeholder={bankConfigured ? 'Leave blank to keep current account' : 'Enter account number'} /></div>
+                    <div className="settings-form-group"><label htmlFor="admin-bank-ifsc">IFSC Code</label><input id="admin-bank-ifsc" type="text" value={bankDetails.ifsc} onChange={(event) => setBankDetails((current) => ({ ...current, ifsc: event.target.value.toUpperCase() }))} placeholder="e.g. SBIN0001234" /></div>
+                    <div className="settings-form-group"><label htmlFor="admin-bank-city">Branch City</label><input id="admin-bank-city" type="text" value={bankDetails.branchCity} onChange={(event) => setBankDetails((current) => ({ ...current, branchCity: event.target.value }))} placeholder="City" /></div>
+                    <div className="settings-form-group"><label htmlFor="admin-bank-upi">UPI VPA</label><input id="admin-bank-upi" type="text" value={bankDetails.upiVpa} onChange={(event) => setBankDetails((current) => ({ ...current, upiVpa: event.target.value }))} placeholder="pharmacy@bank" /></div>
+                  </div>
+                  {paymentFeedback && <p className="admin-payment-feedback" role="status">{paymentFeedback}</p>}
+                  <div className="settings-save-bar admin-payment-savebar">
+                    <button type="button" className="admin-payment-secondary" disabled={!paymentConfigured || paymentVerifying || paymentSaving} onClick={verifyPaymentGateway}>{paymentVerifying ? 'Verifying...' : 'Verify Cashfree'}</button>
+                    <button type="submit" disabled={paymentSaving || paymentLoading}>{paymentSaving ? 'Saving Payment Settings...' : 'Save Payment Settings'}</button>
+                  </div>
+                </>}
+              </section>}
+              {activeTab === 6 && <section className="settings-section-card" role="tabpanel" id="settings-panel-6" aria-labelledby="settings-tab-6" tabIndex={0}>
                 <h2>Language</h2>
                 <div className="settings-form-grid">
                   <div className="settings-form-group">

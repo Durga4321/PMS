@@ -130,7 +130,7 @@ public sealed class PublicPharmacySubscriptionController(
     [HttpPost("pharmacy-subscriptions/checkout")]
     public async Task<IActionResult> Checkout(PublicPharmacyCheckoutRequest input, CancellationToken ct)
     {
-        if (!gateway.IsOrderGatewayConfigured)
+        if (!await gateway.IsOrderGatewayConfiguredAsync(ct))
             return StatusCode(503, new { message = "Online subscription payments are not configured." });
 
         var plan = await db.PharmacySubscriptionPlans.AsNoTracking()
@@ -178,7 +178,7 @@ public sealed class PublicPharmacySubscriptionController(
                             orderId = existingOrder.Id,
                             paymentSessionId = existingOrder.SessionId,
                             returnToken = retryToken,
-                            environment = gateway.CheckoutMode
+                            environment = await gateway.CheckoutModeAsync(ct)
                         });
                     }
                 }
@@ -251,7 +251,7 @@ public sealed class PublicPharmacySubscriptionController(
             orderId = cashfreeOrder.Id,
             paymentSessionId = cashfreeOrder.SessionId,
             returnToken,
-            environment = gateway.CheckoutMode
+            environment = await gateway.CheckoutModeAsync(ct)
         });
     }
 
@@ -259,7 +259,7 @@ public sealed class PublicPharmacySubscriptionController(
     [HttpPost("pharmacy-subscriptions/checkout/verify")]
     public async Task<IActionResult> VerifyCheckout(VerifyPharmacyCheckoutRequest input, CancellationToken ct)
     {
-        if (!gateway.IsOrderGatewayConfigured)
+        if (!await gateway.IsOrderGatewayConfiguredAsync(ct))
             return StatusCode(503, new { message = "Online subscription payments are not configured." });
 
         var request = await db.PharmacySubscriptionRequests.AsNoTracking()
