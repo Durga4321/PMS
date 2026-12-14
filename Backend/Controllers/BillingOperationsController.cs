@@ -217,7 +217,7 @@ public class BillingOperationsController : PharmacyApiControllerBase
                     (patient.Name.Contains(term) || patient.Phone.Contains(term))));
         }
 
-        var bills =
+        var rawBills =
             await query
                 .OrderByDescending(x =>
                     x.BillDate)
@@ -231,9 +231,27 @@ public class BillingOperationsController : PharmacyApiControllerBase
                     x.GSTAmount,
                     x.Discount,
                     x.GrandTotal,
-                    x.PaymentStatus
+                    x.PaymentStatus,
+                    PaidAmount = _db.PharmacyPayments
+                        .Where(p => p.PharmacyBillId == x.Id && p.PharmacyId == PharmacyId && p.BranchId == BranchId)
+                        .Sum(p => (decimal?)(p.PaidAmount - p.RefundedAmount)) ?? 0m
                 })
                 .ToListAsync();
+
+        var bills = rawBills.Select(x => new
+        {
+            x.Id,
+            x.PatientId,
+            x.PrescriptionId,
+            x.BillDate,
+            x.SubTotal,
+            x.GSTAmount,
+            x.Discount,
+            x.GrandTotal,
+            PaidAmount = x.PaidAmount,
+            BalanceDue = Math.Max(0m, x.GrandTotal - x.PaidAmount),
+            x.PaymentStatus
+        }).ToList();
 
         return Ok(new
         {
@@ -289,6 +307,21 @@ public class BillingOperationsController : PharmacyApiControllerBase
                     x.GSTAmount,
                     x.Discount,
                     x.GrandTotal,
+                    PaidAmount =
+                        _db.PharmacyPayments
+                            .Where(p =>
+                                p.PharmacyBillId == x.Id &&
+                                p.PharmacyId == PharmacyId &&
+                                p.BranchId == BranchId)
+                            .Sum(p => (decimal?)(p.PaidAmount - p.RefundedAmount)) ?? 0m,
+                    BalanceDue = Math.Max(
+                        0m,
+                        x.GrandTotal - (_db.PharmacyPayments
+                            .Where(p =>
+                                p.PharmacyBillId == x.Id &&
+                                p.PharmacyId == PharmacyId &&
+                                p.BranchId == BranchId)
+                            .Sum(p => (decimal?)(p.PaidAmount - p.RefundedAmount)) ?? 0m)),
                     x.PaymentStatus,
 
                     Items =
