@@ -770,11 +770,11 @@ async function request(path, options = {}) {
         .filter((msg) => typeof msg === 'string' && msg.trim())
       if (validationMsgs.length) errorMsg = validationMsgs.join(' ')
     }
-    if (response.status === 502) {
+    if (!errorMsg && response.status === 502) {
       errorMsg = 'Backend server is offline or unreachable (502 Bad Gateway). Please ensure your backend API server is running.'
-    } else if (response.status === 503) {
+    } else if (!errorMsg && response.status === 503) {
       errorMsg = 'Backend server is temporarily unavailable (503 Service Unavailable).'
-    } else if (response.status === 504) {
+    } else if (!errorMsg && response.status === 504) {
       errorMsg = 'Backend server request timed out (504 Gateway Timeout).'
     } else if (!errorMsg) {
       errorMsg = data?.title || data?.Title || response.statusText || 'Request failed. Please try again.'
@@ -3880,10 +3880,10 @@ export const updateDispensingDraft = (id, payload) =>
   request(replacePathParams('pharmacy/dispensing/drafts/{id}', { id }), { authRole: 'pharmacist', method: 'PUT', body: JSON.stringify(apiPayload(payload)) })
 export const listDispensingDrafts = (params = {}, options = {}) =>
   request(`pharmacy/dispensing/drafts${queryString(params)}`, { cache: 'no-store', authRole: 'pharmacist', ...options })
-export const getDispensingDraft = (id) =>
-  request(replacePathParams('pharmacy/dispensing/drafts/{id}', { id }), { authRole: 'pharmacist' })
-export const getDispensingPrescriptionDetails = (prescriptionId) =>
-  request(replacePathParams('pharmacy/dispensing/prescriptions/{prescriptionId}/details', { prescriptionId }), { authRole: 'pharmacist' })
+export const getDispensingDraft = (id, options = {}) =>
+  request(replacePathParams('pharmacy/dispensing/drafts/{id}', { id }), { authRole: 'pharmacist', ...options })
+export const getDispensingPrescriptionDetails = (prescriptionId, options = {}) =>
+  request(replacePathParams('pharmacy/dispensing/prescriptions/{prescriptionId}/details', { prescriptionId }), { authRole: 'pharmacist', ...options })
 export const submitDispensingDraft = (id, payload = {}) =>
   request(replacePathParams('pharmacy/dispensing/drafts/{id}/submit', { id }), { authRole: 'pharmacist', method: 'POST', body: JSON.stringify(apiPayload(payload)) })
 
@@ -3949,14 +3949,14 @@ export const verifyBranchPaymentSettings = (branchId) =>
   request(replacePathParams('payment-settings/branches/{branchId}/verify', { branchId }), { method: 'POST' })
 
 // 5. Payment Gateway APIs
-export const getBillPaymentStatus = (billId) =>
-  request(replacePathParams('payments/bills/{billId}/status', { billId }))
-export const getGatewayInvoiceStatus = (billId) =>
-  request(replacePathParams('payments/gateway/invoice-status/{billId}', { billId }))
-export const getBillInvoicePdf = (billId) =>
-  request(replacePathParams('payments/bills/{billId}/invoice-pdf', { billId }))
-export const getBillPaymentHistory = (billId) =>
-  request(replacePathParams('payments/bills/{billId}/history', { billId }))
+export const getBillPaymentStatus = (billId, options = {}) =>
+  request(replacePathParams('payments/bills/{billId}/status', { billId }), options)
+export const getGatewayInvoiceStatus = (billId, options = {}) =>
+  request(replacePathParams('payments/gateway/invoice-status/{billId}', { billId }), options)
+export const getBillInvoicePdf = (billId, options = {}) =>
+  request(replacePathParams('payments/bills/{billId}/invoice-pdf', { billId }), options)
+export const getBillPaymentHistory = (billId, options = {}) =>
+  request(replacePathParams('payments/bills/{billId}/history', { billId }), options)
 export const createPaymentGatewayOrder = (payload) =>
   request('payments/gateway/create-order', { method: 'POST', body: JSON.stringify(apiPayload(payload)) })
 export const createPaymentGatewayQr = (payload) =>
@@ -4460,6 +4460,22 @@ export const exportSuperAdminRevenuePdf = async (paramsOrRecords = {}) => {
 }
 export const getSuperAdminSettings = () => request('pharmacy-super-admin/settings')
 export const updateSuperAdminSettings = (payload) => request('pharmacy-super-admin/settings', { method: 'PUT', body: JSON.stringify(apiPayload({ ...payload, isEnabled: payload.isEnabled ?? payload.IsEnabled ?? String(payload.status || '').toLowerCase() !== 'disabled' })) })
+export const uploadSuperAdminLogo = (blob, fileName = 'logo.png', options = {}) => {
+  const formData = new FormData()
+  formData.append('file', blob, fileName)
+  return request('pharmacy-super-admin/settings/logo', {
+    authRole: 'superAdmin',
+    method: 'POST',
+    body: formData,
+    ...options,
+  })
+}
+export const deleteSuperAdminLogo = (options = {}) =>
+  request('pharmacy-super-admin/settings/logo', {
+    authRole: 'superAdmin',
+    method: 'DELETE',
+    ...options,
+  })
 export const listSuperAdminRoles = async (params = {}) => {
   const response = await listPharmacyAdmins(params)
   const admins = Array.isArray(response) ? response : response?.data?.admins || response?.admins || response?.data || response?.items || []

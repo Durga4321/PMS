@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using AuthDemo.Helpers;
+using AuthDemo.Services;
 using AuthDemo.Services.Interfaces;
 using System.Security.Claims;
 
@@ -22,6 +23,7 @@ public class PharmacySuperAdminController : ControllerBase
     private readonly AppDbContext _db;
     private readonly IEmailService _emailService;
     private readonly IConfiguration _configuration;
+    private readonly PmsCashfreeSupport _cashfreeSupport;
 
     // Pharmacy Admin sidebar modules. Super Admin grants View/Create/Edit/Delete
     // only against these modules; no hidden/internal API module names are exposed.
@@ -31,11 +33,13 @@ public class PharmacySuperAdminController : ControllerBase
     public PharmacySuperAdminController(
         AppDbContext db,
         IEmailService emailService,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        PmsCashfreeSupport cashfreeSupport)
     {
         _db = db;
         _emailService = emailService;
         _configuration = configuration;
+        _cashfreeSupport = cashfreeSupport;
     }
 
     // ============================================================
@@ -1121,6 +1125,18 @@ public class PharmacySuperAdminController : ControllerBase
 
                 settings.ConfigurationNotes,
 
+                HasCustomLogo = settings.LogoData != null && settings.LogoData.Length > 0,
+
+                LogoFileName = settings.LogoFileName,
+
+                LogoContentType = settings.LogoContentType,
+
+                LogoUpdatedAt = settings.LogoUpdatedAt,
+
+                LogoUrl = settings.LogoData != null && settings.LogoData.Length > 0
+                    ? $"/api/public/branding/logo?v={settings.LogoUpdatedAt?.Ticks ?? settings.UpdatedAt.Ticks}"
+                    : null,
+
                 settings.UpdatedAt,
 
                 settings.UpdatedByUserId
@@ -1234,6 +1250,301 @@ public class PharmacySuperAdminController : ControllerBase
                 settings.ConfigurationNotes
             }
         });
+    }
+
+    // ============================================================
+    // APPLICATION BRANDING LOGO
+    // POST   /api/pharmacy-super-admin/settings/logo
+    // DELETE /api/pharmacy-super-admin/settings/logo
+    // GET    /api/public/branding/logo  (AllowAnonymous)
+    // ============================================================
+
+    [HttpPost("settings/logo")]
+    [RequestSizeLimit(2 * 1024 * 1024 + 16 * 1024)]
+    public async Task<IActionResult> UploadLogo(IFormFile? file, CancellationToken cancellationToken)
+    {
+        if (file == null || file.Length == 0)
+            return BadRequest(new { Success = false, Message = "Please select a logo image to upload." });
+
+        const long maxLogoBytes = 2 * 1024 * 1024;
+        if (file.Length > maxLogoBytes)
+            return BadRequest(new { Success = false, Message = "Logo file must be 2 MB or smaller." });
+
+        using var ms = new MemoryStream((int)file.Length);
+        await file.CopyToAsync(ms, cancellationToken);
+        var bytes = ms.ToArray();
+
+        var detectedMime = DetectLogoMime(bytes);
+        if (detectedMime is null)
+        {
+            return BadRequest(new
+            {
+                Success = false,
+                Message = "Unsupported or invalid image file. Supported formats: PNG, JPG, JPEG, WEBP, SVG."
+            });
+        }
+
+        var now = DateTime.UtcNow;
+        var settings = await _db.PharmacySystemSettings.OrderBy(x => x.Id).FirstOrDefaultAsync(cancellationToken);
+        if (settings == null)
+        {
+            settings = new PharmacySystemSetting();
+            _db.PharmacySystemSettings.Add(settings);
+        }
+
+        var safeFileName = Path.GetFileName(file.FileName ?? "logo");
+        if (safeFileName.Length > 255) safeFileName = safeFileName[..255];
+
+        settings.LogoData = bytes;
+        settings.LogoContentType = detectedMime;
+        settings.LogoFileName = safeFileName;
+        settings.LogoUpdatedAt = now;
+        settings.UpdatedAt = now;
+        settings.UpdatedByUserId = CurrentUserId();
+
+        AddAudit("Update Application Logo", $"Pharmacy Super Admin updated application logo ({safeFileName})");
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Ok(new
+        {
+            Success = true,
+            Message = "Application logo saved successfully.",
+            FileName = settings.LogoFileName,
+            MimeType = settings.LogoContentType,
+            Size = bytes.Length,
+            UpdatedAt = now,
+            LogoUrl = $"/api/public/branding/logo?v={now.Ticks}"
+        });
+    }
+
+    [HttpDelete("settings/logo")]
+    public async Task<IActionResult> RemoveLogo(CancellationToken cancellationToken)
+    {
+        var settings = await _db.PharmacySystemSettings.OrderBy(x => x.Id).FirstOrDefaultAsync(cancellationToken);
+        if (settings != null && (settings.LogoData != null || settings.LogoFileName != null))
+        {
+            settings.LogoData = null;
+            settings.LogoContentType = null;
+            settings.LogoFileName = null;
+            settings.LogoUpdatedAt = null;
+            settings.UpdatedAt = DateTime.UtcNow;
+            settings.UpdatedByUserId = CurrentUserId();
+
+            AddAudit("Remove Application Logo", "Pharmacy Super Admin removed custom application logo");
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+
+        return Ok(new { Success = true, Message = "Application logo removed." });
+    }
+
+    [AllowAnonymous]
+    [HttpGet("/api/public/branding/logo")]
+    public async Task<IActionResult> GetPublicBrandingLogo(CancellationToken cancellationToken)
+    {
+        var logo = await _db.PharmacySystemSettings.AsNoTracking()
+            .OrderBy(x => x.Id)
+            .Select(x => new { x.LogoData, x.LogoContentType, x.LogoFileName, x.LogoUpdatedAt })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (logo?.LogoData == null || logo.LogoData.Length == 0 || string.IsNullOrWhiteSpace(logo.LogoContentType))
+            return NotFound();
+
+        Response.Headers.CacheControl = "public, max-age=300";
+        Response.Headers.XContentTypeOptions = "nosniff";
+        return File(logo.LogoData, logo.LogoContentType);
+    }
+
+    // ============================================================
+    // PLATFORM CASHFREE PAYMENT PROFILE (PharmacyId = 0, BranchId = 0)
+    // GET /api/pharmacy-super-admin/settings/payment
+    // PUT /api/pharmacy-super-admin/settings/payment
+    // ============================================================
+
+    public sealed record PlatformPaymentSettingsDto(
+        string? MerchantName,
+        string Environment,
+        string KeyId,
+        string? KeySecret,
+        string? WebhookSecret);
+
+    [HttpGet("settings/payment")]
+    public async Task<IActionResult> GetPlatformPaymentSettings(CancellationToken cancellationToken)
+    {
+        var profile = await _db.BranchGatewaySettings.AsNoTracking()
+            .FirstOrDefaultAsync(
+                x => x.PharmacyId == PharmacySubscriptionCashfree.PlatformPharmacyId &&
+                     x.BranchId == PharmacySubscriptionCashfree.PlatformActiveBranchId,
+                cancellationToken);
+
+        if (profile == null)
+        {
+            var cfgAppId = _configuration["SubscriptionCashfree:AppId"] ?? "";
+            var cfgEnv = _configuration["SubscriptionCashfree:Environment"] ?? "Test";
+            var hasCfgSecret = !string.IsNullOrWhiteSpace(_configuration["SubscriptionCashfree:SecretKey"]);
+
+            return Ok(new
+            {
+                Success = true,
+                Settings = new
+                {
+                    MerchantName = "Platform Subscriptions",
+                    Environment = cfgEnv,
+                    KeyId = cfgAppId,
+                    HasKeySecret = hasCfgSecret,
+                    HasWebhookSecret = hasCfgSecret,
+                    Source = !string.IsNullOrWhiteSpace(cfgAppId) && hasCfgSecret ? "Configuration" : "Unconfigured"
+                }
+            });
+        }
+
+        return Ok(new
+        {
+            Success = true,
+            Settings = new
+            {
+                profile.Id,
+                profile.MerchantName,
+                profile.Environment,
+                profile.KeyId,
+                HasKeySecret = !string.IsNullOrWhiteSpace(profile.EncryptedKeySecret),
+                HasWebhookSecret = !string.IsNullOrWhiteSpace(profile.EncryptedWebhookSecret),
+                profile.UpdatedAt,
+                Source = "Database"
+            }
+        });
+    }
+
+    [HttpPut("settings/payment")]
+    public async Task<IActionResult> SavePlatformPaymentSettings(
+        [FromBody] PlatformPaymentSettingsDto dto,
+        CancellationToken cancellationToken)
+    {
+        var env = (dto.Environment ?? "Test").Trim();
+        if (env is not ("Test" or "Live"))
+            return BadRequest(new { Success = false, Message = "Environment must be 'Test' or 'Live'." });
+
+        var keyId = (dto.KeyId ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(keyId))
+            return BadRequest(new { Success = false, Message = "Cashfree App ID / KeyId is required." });
+
+        var existing = await _db.BranchGatewaySettings.FirstOrDefaultAsync(
+            x => x.PharmacyId == PharmacySubscriptionCashfree.PlatformPharmacyId &&
+                 x.BranchId == PharmacySubscriptionCashfree.PlatformActiveBranchId,
+            cancellationToken);
+
+        if (existing == null && string.IsNullOrWhiteSpace(dto.KeySecret))
+            return BadRequest(new { Success = false, Message = "Cashfree Secret Key is required for initial setup." });
+
+        var now = DateTime.UtcNow;
+        var encryptedSecret = !string.IsNullOrWhiteSpace(dto.KeySecret)
+            ? _cashfreeSupport.Encrypt(dto.KeySecret.Trim())
+            : existing!.EncryptedKeySecret;
+        var encryptedWebhook = !string.IsNullOrWhiteSpace(dto.WebhookSecret)
+            ? _cashfreeSupport.Encrypt(dto.WebhookSecret.Trim())
+            : (!string.IsNullOrWhiteSpace(dto.KeySecret)
+                ? encryptedSecret
+                : existing!.EncryptedWebhookSecret);
+
+        // Rotate safely: archive previous active credentials under a negative BranchId
+        // so open/pending orders tied to existing.Id still verify against their original key.
+        var credentialsChanged = existing != null && (
+            !string.Equals(existing.KeyId, keyId, StringComparison.Ordinal) ||
+            !string.Equals(existing.Environment, env, StringComparison.Ordinal) ||
+            !string.IsNullOrWhiteSpace(dto.KeySecret) ||
+            !string.IsNullOrWhiteSpace(dto.WebhookSecret));
+
+        if (existing != null && credentialsChanged)
+        {
+            var archived = new BranchGatewaySettings
+            {
+                PharmacyId = PharmacySubscriptionCashfree.PlatformPharmacyId,
+                BranchId = -existing.Id,
+                MerchantName = existing.MerchantName,
+                Environment = existing.Environment,
+                KeyId = existing.KeyId,
+                EncryptedKeySecret = existing.EncryptedKeySecret,
+                EncryptedWebhookSecret = existing.EncryptedWebhookSecret,
+                WebhookRoutingKey = Guid.NewGuid().ToString("N"),
+                UpdatedAt = existing.UpdatedAt
+            };
+            _db.BranchGatewaySettings.Add(archived);
+            await _db.SaveChangesAsync(cancellationToken);
+
+            // Re-point open/unpaid subscription requests to the archived credential snapshot
+            // so pending checkouts continue verifying with the exact key that created them.
+            await _db.PharmacySubscriptionRequests
+                .Where(r => r.GatewaySettingsId == existing.Id && r.Status == "AwaitingPayment")
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.GatewaySettingsId, archived.Id), cancellationToken);
+        }
+
+        if (existing == null)
+        {
+            existing = new BranchGatewaySettings
+            {
+                PharmacyId = PharmacySubscriptionCashfree.PlatformPharmacyId,
+                BranchId = PharmacySubscriptionCashfree.PlatformActiveBranchId,
+                MerchantName = string.IsNullOrWhiteSpace(dto.MerchantName) ? "Platform Subscriptions" : dto.MerchantName.Trim(),
+                Environment = env,
+                KeyId = keyId,
+                EncryptedKeySecret = encryptedSecret,
+                EncryptedWebhookSecret = encryptedWebhook,
+                UpdatedAt = now
+            };
+            _db.BranchGatewaySettings.Add(existing);
+        }
+        else
+        {
+            existing.MerchantName = string.IsNullOrWhiteSpace(dto.MerchantName) ? existing.MerchantName : dto.MerchantName.Trim();
+            existing.Environment = env;
+            existing.KeyId = keyId;
+            existing.EncryptedKeySecret = encryptedSecret;
+            existing.EncryptedWebhookSecret = encryptedWebhook;
+            existing.UpdatedAt = now;
+        }
+
+        AddAudit("Update Platform Payment Settings", $"Pharmacy Super Admin updated platform Cashfree profile ({env})");
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Ok(new
+        {
+            Success = true,
+            Message = "Platform Cashfree settings saved successfully.",
+            Settings = new
+            {
+                existing.Id,
+                existing.MerchantName,
+                existing.Environment,
+                existing.KeyId,
+                HasKeySecret = true,
+                HasWebhookSecret = true,
+                existing.UpdatedAt
+            }
+        });
+    }
+
+    private static string? DetectLogoMime(byte[] bytes)
+    {
+        if (bytes.Length >= 8 &&
+            bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47 &&
+            bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A)
+            return "image/png";
+
+        if (bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF)
+            return "image/jpeg";
+
+        if (bytes.Length >= 12 &&
+            bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46 &&
+            bytes[8] == 0x57 && bytes[9] == 0x45 && bytes[10] == 0x42 && bytes[11] == 0x50)
+            return "image/webp";
+
+        var sampleLen = Math.Min(bytes.Length, 4096);
+        var text = System.Text.Encoding.UTF8.GetString(bytes, 0, sampleLen).TrimStart('\uFEFF').TrimStart();
+        if (text.Contains("<svg", StringComparison.OrdinalIgnoreCase) &&
+            !text.Contains("<script", StringComparison.OrdinalIgnoreCase) &&
+            !text.Contains("javascript:", StringComparison.OrdinalIgnoreCase))
+            return "image/svg+xml";
+
+        return null;
     }
 
     // ============================================================

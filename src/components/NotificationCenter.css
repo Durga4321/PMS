@@ -21,12 +21,13 @@
 .notification-center-copy h2 { margin: 0 0 8px; font-size: 15px; }
 .notification-center-copy p { margin: 0; white-space: pre-wrap; color: var(--pms-muted, #64748b); line-height: 1.6; }
 .notification-center-copy small { display: block; margin-top: 10px; color: var(--pms-muted, #64748b); }
-.notification-center-meta { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px; max-width: 390px; }
+.notification-center-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+.notification-center-meta-top { display: flex; align-items: center; justify-content: flex-end; gap: 8px; white-space: nowrap; }
 .notification-center-meta time { font-size: 12px; color: var(--pms-muted, #64748b); }
-.notification-center-status { padding: 6px 10px; border-radius: 18px; background: #e7f6ee; color: #10714e; font-size: 11px; font-weight: 800; }
+.notification-center-status { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 18px; background: #e7f6ee; color: #10714e; font-size: 11px; font-weight: 800; line-height: 1.2; }
 .notification-center-status.is-read { background: #eaf1fc; color: #315b91; }
 .notification-center-status.is-sent { background: #f0eafb; color: #644497; }
-.notification-center-row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.notification-center-row-actions { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .notification-center-empty { padding: 32px 12px; text-align: center; color: var(--pms-muted, #64748b); }
 .notification-center-error { color: var(--pms-danger, #b4233d); padding: 10px 0; overflow-wrap: anywhere; }
 .notification-center .notification-center-more { display: block; margin: 20px auto 0; }
@@ -42,28 +43,41 @@
 .notification-center-dialog footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
 .notification-center-dialog p { margin: 0; line-height: 1.6; }
 
-/* View Request Button on Notification Row */
-.notification-center-view-btn {
-  display: inline-flex !important;
-  align-items: center !important;
-  gap: 5px !important;
-  background: var(--pms-accent, #00875a) !important;
-  color: #ffffff !important;
-  border-color: var(--pms-accent, #00875a) !important;
-  font-weight: 700 !important;
-  transition: all 0.15s ease-in-out !important;
+/* Compact Icon-Only Action Buttons on Notification Row */
+.notification-center .notification-center-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  transition: all 0.15s ease-in-out;
 }
-.notification-center-view-btn:hover:not(:disabled) {
-  background: var(--pms-accent-strong, #006644) !important;
-  border-color: var(--pms-accent-strong, #006644) !important;
-  color: #ffffff !important;
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--pms-accent, #00875a) 35%, transparent);
-  transform: translateY(-1px);
+.notification-center .notification-center-icon-btn svg {
+  width: 16px;
+  height: 16px;
 }
-.notification-center-view-btn svg {
-  width: 14px;
-  height: 14px;
-  stroke: currentColor;
+.notification-center .notification-center-icon-btn.is-view {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #0284c7;
+}
+.notification-center .notification-center-icon-btn.is-view:hover:not(:disabled) {
+  background: #dbeafe;
+  border-color: #93c5fd;
+  color: #0369a1;
+}
+.notification-center .notification-center-icon-btn.is-delete {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #dc2626;
+}
+.notification-center .notification-center-icon-btn.is-delete:hover:not(:disabled) {
+  background: #fee2e2;
+  border-color: #fca5a5;
+  color: #b91c1c;
 }
 
 /* Subscription Request Details Modal */
@@ -283,5 +297,5 @@
   border-color: #ef4444 !important;
 }
 
-@media (max-width: 1100px) { .notification-center-row { grid-template-columns: 40px minmax(0, 1fr); } .notification-center-meta { grid-column: 2; justify-content: flex-start; max-width: none; } }
+@media (max-width: 1100px) { .notification-center-row { grid-template-columns: 40px minmax(0, 1fr); } .notification-center-meta { grid-column: 2; align-items: flex-start; max-width: none; } .notification-center-meta-top, .notification-center-row-actions { justify-content: flex-start; } }
 @media (max-width: 600px) { .notification-center { padding: 8px; } .notification-center-panel { padding: 12px; } .notification-center-row { padding: 12px; gap: 10px; } .notification-center-heading h1 { font-size: 23px; } .notification-center-actions { width: 100%; } .notification-center-actions button { flex: 1 1 auto; } .notification-center-dialog { padding: 18px; } }

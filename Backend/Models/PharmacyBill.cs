@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace AuthDemo.Models;
 
 public class PharmacyBill
@@ -45,6 +47,7 @@ public class PharmacyBill
     // PAYMENT
     // =====================================
 
+    [MaxLength(32)]
     public string PaymentStatus { get; set; } = "Pending";
 
     public DateTime BillDate { get; set; } = DateTime.UtcNow;

@@ -28,7 +28,32 @@ public sealed class PharmacySubscriptionRequestsController(
         var total = await query.CountAsync(ct);
         var items = await query.OrderByDescending(x => x.Id)
             .Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(x => new { x.Id, x.PlanName, x.PharmacyName, x.FullName, x.Email, x.Status, x.CreatedAt })
+            .Select(x => new
+            {
+                x.Id,
+                x.PlanId,
+                x.PlanName,
+                x.QuotedAmountPaise,
+                QuotedAmountInr = x.QuotedAmountPaise / 100m,
+                Currency = "INR",
+                x.BillingIntervalMonths,
+                x.BranchLimit,
+                x.FullName,
+                x.PharmacyName,
+                x.Email,
+                x.Phone,
+                x.City,
+                x.BranchCount,
+                x.Status,
+                x.CreatedAt,
+                x.PaidAt,
+                x.PaymentReference,
+                x.CashfreePaymentLinkId,
+                x.PharmacyId,
+                x.AdminId,
+                x.ActivatedAt,
+                x.ExpiresAt
+            })
             .ToListAsync(ct);
         return Ok(new { items, total, page, pageSize });
     }
@@ -155,6 +180,11 @@ public sealed class PharmacySubscriptionRequestsController(
         var raw = body.ToArray();
         if (!await gateway.VerifyWebhookAsync(raw, Request.Headers["x-webhook-timestamp"].ToString(),
             Request.Headers["x-webhook-signature"].ToString(), ct))
+        if (!await gateway.VerifyWebhookSignatureAsync(
+            raw,
+            Request.Headers["x-webhook-timestamp"].ToString(),
+            Request.Headers["x-webhook-signature"].ToString(),
+            ct))
             return Unauthorized();
 
         string? orderId = null;
@@ -177,7 +207,7 @@ public sealed class PharmacySubscriptionRequestsController(
             if (checkoutRequest is null)
                 return Ok();
 
-            var cashfreeOrder = await gateway.FindOrderAsync(orderId, ct);
+            var cashfreeOrder = await gateway.FindOrderAsync(checkoutRequest, ct);
             if (cashfreeOrder is null ||
                 !cashfreeOrder.Matches(orderId, checkoutRequest.QuotedAmountPaise / 100m) ||
                 !string.Equals(cashfreeOrder.Status, "PAID", StringComparison.OrdinalIgnoreCase))

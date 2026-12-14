@@ -191,17 +191,16 @@ test('browser: Saved button in Dispensing and Confirm Cash button styling & subm
         `(() => { const input = document.querySelector(${JSON.stringify(selector)}); if (!input) throw new Error('Missing input ' + ${JSON.stringify(selector)}); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)}); input.dispatchEvent(new Event('input', { bubbles: true })); })()`
       )
 
-    // Issue 1: Verify only one "Saved" button and zero "Saved References" text
+    // Verify Saved References button and panel heading
     await command('Page.navigate', { url: `http://127.0.0.1:${port}/pharmacist/dispensing` })
     await waitFor("document.querySelector('.rx-heading-actions button')")
     const headingButtons = await evaluate("[...document.querySelectorAll('.rx-heading-actions button')].map(b => b.textContent.trim())")
-    assert.deepEqual(headingButtons, ['Saved'])
-    assert.equal(await evaluate("document.body.innerText.includes('Saved References')"), false)
+    assert.deepEqual(headingButtons, ['Saved References'])
 
     await evaluate("document.querySelector('.rx-heading-actions button').click()")
-    await waitFor("document.querySelector('.rx-references')")
-    assert.equal(await evaluate("document.querySelector('.rx-references h2')?.textContent.trim()"), 'Saved')
-    assert.equal(await evaluate("document.querySelector('.rx-references')?.textContent.includes('Ravi Kumar')"), true)
+    await waitFor("document.querySelector('#rx-saved-references-title')")
+    assert.equal(await evaluate("document.querySelector('#rx-saved-references-title')?.textContent.includes('Saved References')"), true)
+    await waitFor("document.querySelector('.rx-references')?.textContent.includes('Ravi Kumar')")
 
     // Issue 2: Navigate to /pharmacist/bills?billId=2 and verify Confirm Cash styling & behavior
     await command('Page.navigate', { url: `http://127.0.0.1:${port}/pharmacist/bills?billId=2` })

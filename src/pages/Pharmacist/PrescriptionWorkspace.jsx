@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { FiArrowRight, FiCamera, FiCheckCircle, FiCreditCard, FiFileText, FiPlus, FiRefreshCw, FiTrash2, FiUpload, FiUser, FiX } from 'react-icons/fi'
+import { FiArrowRight, FiCamera, FiCheckCircle, FiClock, FiCreditCard, FiFileText, FiPlus, FiRefreshCw, FiTrash2, FiUpload, FiUser } from 'react-icons/fi'
 import PharmacistLayout from './PharmacistLayout'
 import {
+  API_ASSET_BASE_URL,
   createDispensingDraft,
   updateDispensingDraft,
   listDispensingDrafts,
@@ -46,6 +47,8 @@ import {
   validatePatientSelection
 } from './prescriptionModel'
 import usePrescriptionCamera from './usePrescriptionCamera'
+import SavedReferencesPanel from './SavedReferencesPanel'
+import { resolveSafeAttachmentUrl } from './savedReferencesModel'
 import './PrescriptionWorkspace.css'
 
 async function fetchAvailableMedicines() {
@@ -218,8 +221,10 @@ export default function PrescriptionWorkspace() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [facing, setFacing] = useState('environment')
-  const [references, setReferences] = useState(null)
-  const [referencePreview, setReferencePreview] = useState(null)
+  const [referencesOpen, setReferencesOpen] = useState(false)
+  const [referencesRefreshToken, setReferencesRefreshToken] = useState(0)
+  const [resumingDraftId, setResumingDraftId] = useState('')
+  const resumeAbortRef = useRef(null)
   const upload = useRef(null)
   const nativeCamera = useRef(null)
   const { attachVideo, active: cameraActive, starting: cameraStarting, error: cameraError, start: openCamera, stop: stopCamera, capture: capturePhoto } = usePrescriptionCamera(attachPhoto)
@@ -233,11 +238,97 @@ export default function PrescriptionWorkspace() {
   const amountDue = draft.billAmount ?? totals.amount
   const currency = (amount) => new Intl.NumberFormat(language === 'te' ? 'te-IN' : 'en-IN', { style: 'currency', currency: 'INR' }).format(amount)
 
-  function change(next) {
+  const change = useCallback((next) => {
     const value = typeof next === 'function' ? next(latest.current) : next
     latest.current = value
     setDraft(value)
-  }
+  }, [])
+
+  const applyLoadedRecord = useCallback((record, { asPrescriptionId = '', asDraftId = '', patientsCatalog = [], medsCatalog = [] } = {}) => {
+    if (!record || typeof record !== 'object') return null
+    const patientObj = record.patient && typeof record.patient === 'object' ? record.patient : {}
+    const resolvedName = String(record.patientName || patientObj.patientName || patientObj.name || '').trim()
+    const resolvedPhone = normalizePatientPhone(
+      record.patientPhone || record.phoneNumber || record.phone || patientObj.patientPhone || patientObj.phone || ''
+    )
+    let resolvedPatientId = extractPublicPatientId(record)
+
+    if (!resolvedPatientId && Array.isArray(patientsCatalog) && patientsCatalog.length > 0) {
+      const matched = patientsCatalog.find((p) => {
+        const samePhone = resolvedPhone && p.phoneNumber === resolvedPhone
+        const sameName = resolvedName && p.name.toLowerCase() === resolvedName.toLowerCase()
+        return samePhone && sameName
+      }) || (resolvedPhone ? patientsCatalog.find((p) => p.phoneNumber === resolvedPhone) : null)
+      if (matched) resolvedPatientId = matched.id
+    }
+
+    const ageVal = record.patientAge ?? record.age ?? patientObj.patientAge ?? patientObj.age
+    const mappedPatient = {
+      patientName: resolvedName,
+      patientId: resolvedPatientId,
+      patientAge: ageVal != null && ageVal !== '' ? String(ageVal) : '',
+      patientGender: record.patientGender || record.gender || patientObj.gender || '',
+      patientPhone: resolvedPhone || String(record.patientPhone || record.phoneNumber || record.phone || patientObj.patientPhone || patientObj.phone || '').trim(),
+      doctorName: record.doctorName || record.doctor || patientObj.doctorName || '',
+      prescriptionDate: String(record.prescriptionDate || record.createdAt || '').slice(0, 10) || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }),
+      notes: record.notes || '',
+    }
+    const rawMeds = Array.isArray(record.medicines)
+      ? record.medicines
+      : Array.isArray(record.items)
+        ? record.items
+        : Array.isArray(record.prescriptionItems)
+          ? record.prescriptionItems
+          : []
+    const mappedMeds = rawMeds.length > 0
+      ? rawMeds.map((m) => {
+        const medName = String(m.medicineName || m.name || m.medicine?.name || '').trim()
+        const strength = String(m.strength || m.power || '').trim()
+        const rawPrice = m.unitPrice ?? m.UnitPrice ?? m.price ?? m.sellingPrice
+        let resolvedPrice = rawPrice != null && rawPrice !== '' ? String(rawPrice) : ''
+        if (!resolvedPrice && Array.isArray(medsCatalog) && medsCatalog.length > 0 && medName) {
+          const catalogMatch = medsCatalog.find((item) => {
+            const sameName = String(item.name || item.medicineName || '').trim().toLowerCase() === medName.toLowerCase()
+            const sameStrength = !strength || String(item.strength || '').trim().toLowerCase() === strength.toLowerCase()
+            return sameName && sameStrength
+          })
+          const catalogPrice = catalogMatch?.unitPrice ?? catalogMatch?.sellingPrice
+          if (catalogPrice != null && catalogPrice !== '') resolvedPrice = String(catalogPrice)
+        }
+        return {
+          ...newMedicine(),
+          medicineId: m.medicineId ?? m.MedicineId ?? null,
+          instructions: m.instructions || '',
+          medicineName: medName,
+          strength,
+          quantity: String(m.remainingQuantity ?? m.quantity ?? m.prescribedQuantity ?? ''),
+          unitPrice: resolvedPrice,
+          days: String(m.durationDays ?? m.days ?? '1'),
+          morning: String(m.morning ?? ''),
+          afternoon: String(m.afternoon ?? ''),
+          evening: String(m.evening ?? ''),
+        }
+      })
+      : [newMedicine()]
+
+    const restoredPhotoUrl = String(
+      record.photoUrl || record.prescriptionPhotoUrl || record.attachmentUrl || ''
+    ).trim()
+
+    if (asDraftId) saveActiveDraftId(asDraftId)
+    const nextDraft = {
+      ...latest.current,
+      ...(asPrescriptionId ? { prescriptionId: String(asPrescriptionId) } : { prescriptionId: '' }),
+      ...(asDraftId ? { draftId: String(asDraftId) } : {}),
+      billId: record.billId ? String(record.billId) : latest.current.billId,
+      photo: null,
+      photoUrl: restoredPhotoUrl,
+      patient: { ...latest.current.patient, ...mappedPatient },
+      medicines: mappedMeds,
+    }
+    change(nextDraft)
+    return nextDraft
+  }, [change])
 
   const [availableMeds, setAvailableMeds] = useState([])
   const [availableStrengths, setAvailableStrengths] = useState([])
@@ -254,12 +345,17 @@ export default function PrescriptionWorkspace() {
   const catalogLoadedRef = useRef(false)
   const loadedRecordKeyRef = useRef(null)
   const availablePatientsRef = useRef([])
+  const availableMedsRef = useRef([])
   const patientMatches = patientDropdownOpen ? filterPatientMatches(patientSearchQuery, availablePatients) : []
   const showPatientDropdown = patientDropdownOpen && (patientMatches.length > 0 || patientLoading || Boolean(patientLoadError))
 
   useEffect(() => {
     availablePatientsRef.current = availablePatients
   }, [availablePatients])
+
+  useEffect(() => {
+    availableMedsRef.current = availableMeds
+  }, [availableMeds])
 
   useEffect(() => {
     function handleClickOutside(event) {
@@ -387,71 +483,10 @@ export default function PrescriptionWorkspace() {
     const shouldLoadRecord = loadedRecordKeyRef.current !== recordKey && (recordKey !== 'auto' || !loadedRecordKeyRef.current)
     if (!shouldFetchCatalog && !shouldLoadRecord) return
 
-    function applyLoadedRecord(record, { asPrescriptionId = '', asDraftId = '', patientsCatalog = [] } = {}) {
-      if (!record || typeof record !== 'object') return
-      const patientObj = record.patient && typeof record.patient === 'object' ? record.patient : {}
-      const resolvedName = String(record.patientName || patientObj.patientName || patientObj.name || '').trim()
-      const resolvedPhone = normalizePatientPhone(
-        record.patientPhone || record.phoneNumber || record.phone || patientObj.patientPhone || patientObj.phone || ''
-      )
-      let resolvedPatientId = extractPublicPatientId(record)
-
-      if (!resolvedPatientId && Array.isArray(patientsCatalog) && patientsCatalog.length > 0) {
-        const matched = patientsCatalog.find((p) => {
-          const samePhone = resolvedPhone && p.phoneNumber === resolvedPhone
-          const sameName = resolvedName && p.name.toLowerCase() === resolvedName.toLowerCase()
-          return samePhone && sameName
-        }) || (resolvedPhone ? patientsCatalog.find((p) => p.phoneNumber === resolvedPhone) : null)
-        if (matched) resolvedPatientId = matched.id
-      }
-
-      const ageVal = record.patientAge ?? record.age ?? patientObj.patientAge ?? patientObj.age
-      const mappedPatient = {
-        patientName: resolvedName,
-        patientId: resolvedPatientId,
-        patientAge: ageVal != null && ageVal !== '' ? String(ageVal) : '',
-        patientGender: record.patientGender || record.gender || patientObj.gender || '',
-        patientPhone: resolvedPhone || String(record.patientPhone || record.phoneNumber || record.phone || patientObj.patientPhone || patientObj.phone || '').trim(),
-        doctorName: record.doctorName || record.doctor || patientObj.doctorName || '',
-        prescriptionDate: String(record.prescriptionDate || record.createdAt || '').slice(0, 10) || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }),
-        notes: record.notes || '',
-      }
-      const rawMeds = Array.isArray(record.medicines)
-        ? record.medicines
-        : Array.isArray(record.items)
-          ? record.items
-          : Array.isArray(record.prescriptionItems)
-            ? record.prescriptionItems
-            : []
-      const mappedMeds = rawMeds.length > 0
-        ? rawMeds.map((m) => ({
-          ...newMedicine(),
-          medicineId: m.medicineId ?? m.MedicineId ?? null,
-          instructions: m.instructions || '',
-          medicineName: m.medicineName || m.name || m.medicine?.name || '',
-          strength: m.strength || '',
-          quantity: String(m.remainingQuantity ?? m.quantity ?? m.prescribedQuantity ?? ''),
-          unitPrice: String(m.unitPrice ?? m.price ?? ''),
-          days: String(m.durationDays ?? m.days ?? '1'),
-          morning: String(m.morning ?? ''),
-          afternoon: String(m.afternoon ?? ''),
-          evening: String(m.evening ?? ''),
-        }))
-        : [newMedicine()]
-
-      if (asDraftId) saveActiveDraftId(asDraftId)
-      change((current) => ({
-        ...current,
-        ...(asPrescriptionId ? { prescriptionId: String(asPrescriptionId) } : {}),
-        ...(asDraftId ? { draftId: String(asDraftId) } : {}),
-        patient: { ...current.patient, ...mappedPatient },
-        medicines: mappedMeds,
-      }))
-    }
-
     async function initWorkspace() {
       try {
         let catalogPatients = availablePatientsRef.current
+        let catalogMeds = availableMedsRef.current
 
         if (shouldFetchCatalog) {
           setPatientLoading(true)
@@ -467,6 +502,7 @@ export default function PrescriptionWorkspace() {
           const allMeds = medsList.status === 'fulfilled' && Array.isArray(medsList.value) ? medsList.value : []
           const apiStrengths = strengthsRes.status === 'fulfilled' ? strengthsRes.value : []
           if (allMeds.length > 0) {
+            catalogMeds = allMeds
             setAvailableMeds(allMeds)
           }
           setAvailableStrengths(extractUniqueStrengths(allMeds, apiStrengths))
@@ -494,7 +530,7 @@ export default function PrescriptionWorkspace() {
             }
             if (!active) return
             if (rxDetail) {
-              applyLoadedRecord(rxDetail, { asPrescriptionId: rxDetail.prescriptionId || rxDetail.id || requestedRxId, patientsCatalog: catalogPatients })
+              applyLoadedRecord(rxDetail, { asPrescriptionId: rxDetail.prescriptionId || rxDetail.id || requestedRxId, patientsCatalog: catalogPatients, medsCatalog: catalogMeds })
             }
           } else if (requestedDraftId) {
             try {
@@ -502,7 +538,7 @@ export default function PrescriptionWorkspace() {
               const latestDraft = detail?.data ?? detail
               if (!active) return
               if (latestDraft?.id || latestDraft?.draftId) {
-                applyLoadedRecord(latestDraft, { asDraftId: latestDraft.id || latestDraft.draftId || requestedDraftId, patientsCatalog: catalogPatients })
+                applyLoadedRecord(latestDraft, { asDraftId: latestDraft.id || latestDraft.draftId || requestedDraftId, patientsCatalog: catalogPatients, medsCatalog: catalogMeds })
               }
             } catch { /* ignore draft load failure */ }
           } else {
@@ -514,7 +550,7 @@ export default function PrescriptionWorkspace() {
                 const savedDraft = detail?.data ?? detail
                 if (!active) return
                 if ((savedDraft?.id || savedDraft?.draftId) && String(savedDraft?.status || '').toLowerCase() !== 'submitted') {
-                  applyLoadedRecord(savedDraft, { asDraftId: savedDraft.id || savedDraft.draftId, patientsCatalog: catalogPatients })
+                  applyLoadedRecord(savedDraft, { asDraftId: savedDraft.id || savedDraft.draftId, patientsCatalog: catalogPatients, medsCatalog: catalogMeds })
                   loadedFromSaved = true
                 } else {
                   saveActiveDraftId('')
@@ -535,7 +571,7 @@ export default function PrescriptionWorkspace() {
                   const latestDraft = detail?.data ?? detail
                   if (!active) return
                   if (latestDraft?.id || latestDraft?.draftId) {
-                    applyLoadedRecord(latestDraft, { asDraftId: latestDraft.id || latestDraft.draftId, patientsCatalog: catalogPatients })
+                    applyLoadedRecord(latestDraft, { asDraftId: latestDraft.id || latestDraft.draftId, patientsCatalog: catalogPatients, medsCatalog: catalogMeds })
                   }
                 }
               } catch { /* ignore drafts list error */ }
@@ -557,7 +593,7 @@ export default function PrescriptionWorkspace() {
     return () => {
       active = false
     }
-  }, [requestedRxId, requestedDraftId])
+  }, [requestedRxId, requestedDraftId, applyLoadedRecord])
 
   useEffect(() => {
     let active = true
@@ -578,6 +614,17 @@ export default function PrescriptionWorkspace() {
       window.removeEventListener('pms:medicines-updated', handleSync)
       window.removeEventListener('pms:stock-updated', handleSync)
       window.removeEventListener('storage', handleSync)
+    }
+  }, [])
+
+  useEffect(() => {
+    const refreshSavedList = () => setReferencesRefreshToken((v) => v + 1)
+    window.addEventListener('pms:prescriptions-updated', refreshSavedList)
+    window.addEventListener('pms:dispensing-updated', refreshSavedList)
+    return () => {
+      resumeAbortRef.current?.abort()
+      window.removeEventListener('pms:prescriptions-updated', refreshSavedList)
+      window.removeEventListener('pms:dispensing-updated', refreshSavedList)
     }
   }, [])
 
@@ -864,6 +911,7 @@ export default function PrescriptionWorkspace() {
       }
       saveActiveDraftId(nextDraftId)
       loadedRecordKeyRef.current = `draft:${nextDraftId}`
+      window.dispatchEvent(new CustomEvent('pms:prescriptions-updated'))
       navigate(stepUrl('medicines', { ...latest.current, draftId: nextDraftId }))
     } catch (failure) {
       setError(failure.message || 'Unable to save draft.')
@@ -907,6 +955,7 @@ export default function PrescriptionWorkspace() {
 
       const completed = { ...current, paymentComplete: true }
       change(completed)
+      window.dispatchEvent(new CustomEvent('pms:prescriptions-updated'))
       showToast('Payment recorded successfully!')
     } catch (failure) {
       setError(failure.message || 'Unable to record payment.')
@@ -926,22 +975,55 @@ export default function PrescriptionWorkspace() {
     setPatientDropdownOpen(false)
     setError('')
     setNotice('')
-    setReferencePreview(null)
     navigate('/pharmacist/dispensing')
   }
 
-  async function showReferences() {
+  const resumeSavedDraft = useCallback(async (targetDraftId) => {
+    const cleanId = String(targetDraftId || '').trim()
+    if (!cleanId) return
+    resumeAbortRef.current?.abort()
+    const controller = new AbortController()
+    resumeAbortRef.current = controller
+    setResumingDraftId(cleanId)
+    setError('')
     try {
-      if (references) {
-        setReferences(null)
-      } else {
-        const response = await listDispensingDrafts()
-        const rawDrafts = response?.data?.items || response?.data || response?.drafts || (Array.isArray(response) ? response : [])
-        setReferences(Array.isArray(rawDrafts) ? rawDrafts : [])
+      const response = await getDispensingDraft(cleanId, { signal: controller.signal })
+      if (controller.signal.aborted) return
+      const latestDraft = response?.data || response || {}
+      const resolvedId = String(latestDraft.draftId || latestDraft.id || cleanId)
+      const statusLower = String(latestDraft.status || '').trim().toLowerCase()
+      const linkedRxId = latestDraft.prescriptionId || latestDraft.submittedPrescriptionId
+      const linkedBillId = latestDraft.billId || latestDraft.invoiceId
+      if (linkedRxId || linkedBillId || statusLower === 'submitted' || statusLower === 'completed') {
+        showToast('This prescription has already been submitted and is read-only.', 'info')
+        setReferencesRefreshToken((v) => v + 1)
+        return
       }
+      const nextDraftState = applyLoadedRecord(latestDraft, {
+        asDraftId: resolvedId,
+        patientsCatalog: availablePatientsRef.current,
+        medsCatalog: availableMedsRef.current,
+      })
+      if (!nextDraftState) throw new Error('Unable to restore the selected draft.')
+      loadedRecordKeyRef.current = `draft:${resolvedId}`
+      const hasMedicines = nextDraftState.medicines.some((m) => String(m.medicineName || '').trim())
+      setReferencesOpen(false)
+      setNotice(`Resumed saved draft #${resolvedId}.`)
+      showToast(`Draft #${resolvedId} restored.`)
+      navigate(stepUrl(hasMedicines ? 'medicines' : 'patient', nextDraftState))
     } catch (failure) {
-      setError(failure.message)
+      if (!controller.signal.aborted && !isAbortError(failure)) {
+        const msg = failure?.message || 'Unable to load the selected draft.'
+        setError(msg)
+        showToast(msg, 'error')
+      }
+    } finally {
+      if (!controller.signal.aborted) setResumingDraftId('')
     }
+  }, [applyLoadedRecord, navigate, showToast])
+
+  function showReferences() {
+    setReferencesOpen((prev) => !prev)
   }
 
   function patientField(key, label, type = 'text', extra = {}) {
@@ -954,7 +1036,7 @@ export default function PrescriptionWorkspace() {
 
   return <PharmacistLayout activeLabel="Dispensing">
     <div className="rx-workspace">
-      <header className="rx-heading"><div><p className="rx-breadcrumb">Pharmacist / Dispensing</p><h1>{payment ? 'Payment & Billing' : 'New Prescription & Medicines'}</h1><p>{payment ? 'Review the bill and record the confirmed payment.' : 'Add patient details, attach the prescription, and enter medicines as prescribed.'}</p></div><div className="rx-heading-actions">{locked ? <button type="button" disabled={busy} onClick={startNew}>New Prescription</button> : null}<button type="button" onClick={showReferences}>Saved</button></div></header>
+      <header className="rx-heading"><div><p className="rx-breadcrumb">Pharmacist / Dispensing</p><h1>{payment ? 'Payment & Billing' : 'New Prescription & Medicines'}</h1><p>{payment ? 'Review the bill and record the confirmed payment.' : 'Add patient details, attach the prescription, and enter medicines as prescribed.'}</p></div><div className="rx-heading-actions">{locked ? <button type="button" disabled={busy} onClick={startNew}>New Prescription</button> : null}<button type="button" className={referencesOpen ? 'is-active' : undefined} aria-expanded={referencesOpen} onClick={showReferences}><FiClock /><span>Saved References</span></button></div></header>
       <ol className="rx-stepper" aria-label="Prescription progress">{['Patient & Prescription', 'Add Medicines', 'Payment'].map((label, index) => <li key={label} className={(index === activeStep) ? 'is-active' : ''} aria-current={(index === activeStep) ? 'step' : undefined} onClick={() => {
         if (index === 0) navigate(stepUrl('patient'))
         else if (index === 1) {
@@ -972,13 +1054,15 @@ export default function PrescriptionWorkspace() {
       }} style={{ cursor: 'pointer' }}><b>{index + 1}</b>{label}</li>)}</ol>
       {error ? <p className="rx-message rx-error" role="alert">{error}</p> : null}
       {notice ? <p className="rx-message" role="status">{notice}</p> : null}
-      {references ? <section className="rx-card rx-references"><h2>Saved</h2><p>Prescriptions and drafts saved on the server.</p>{references.length ? references.map((record, idx) => {
-        const itemDraft = record.draft || record
-        const pName = itemDraft.patient?.patientName || itemDraft.patientName || itemDraft.patient?.name || `Draft #${record.id || idx + 1}`
-        const pDate = itemDraft.patient?.prescriptionDate || itemDraft.prescriptionDate || itemDraft.createdAt || ''
-        return <button key={record.id || record.draftId || record.key || idx} type="button" onClick={() => setReferencePreview(itemDraft)}><FiFileText /><span translate="no">{pName}</span><span>{pDate}</span></button>
-      }) : <p>No saved prescription references yet.</p>}</section> : null}
-      {referencePreview ? <section className="rx-card rx-reference-preview"><header><h2>Prescription Reference</h2><button type="button" onClick={() => setReferencePreview(null)} aria-label="Close"><FiX /></button></header><p translate="no">{referencePreview.patient?.patientName || referencePreview.patientName || 'Patient'} · {referencePreview.patient?.doctorName || referencePreview.doctorName || ''}</p>{referencePreview.photo ? <Photo file={referencePreview.photo} /> : <p>No prescription photo attached.</p>}<p><span>Prescription ID</span>: {referencePreview.prescriptionId || referencePreview.id || 'Draft'}</p></section> : null}
+      <SavedReferencesPanel
+        open={referencesOpen}
+        onClose={() => setReferencesOpen(false)}
+        onResumeDraft={resumeSavedDraft}
+        resumingDraftId={resumingDraftId}
+        refreshToken={referencesRefreshToken}
+        currency={currency}
+        showToast={showToast}
+      />
       {loading ? <p role="status">Loading prescription draft...</p> : draft.paymentComplete ? <section className="rx-card rx-complete"><FiCheckCircle /><h2>Payment recorded successfully!</h2><p><span>Bill ID</span>: <span translate="no">{draft.billId}</span></p><strong>{currency(amountDue)}</strong><p>{draft.photo ? 'Your prescription photo is saved on this device for reference.' : 'Your prescription has been saved.'}</p><div className="rx-heading-actions"><Link to="/pharmacist/bills">View Bills</Link><button className="rx-primary" type="button" onClick={startNew}>New Prescription</button></div></section> : payment ? <form className="rx-payment-grid" onSubmit={pay}>
         <section className="rx-card"><h2><FiFileText />Bill Summary</h2><p translate="no">{draft.patient.patientName} · {draft.patient.patientPhone}</p><p><span>Bill ID</span>: <span translate="no">{draft.billId}</span></p><div className="rx-summary-lines">{draft.medicines.slice(visiblePage * 3, visiblePage * 3 + 3).map((row, localIndex) => <div key={row.key}><span translate="no">{row.medicineName}</span><span>{row.quantity} × {currency(Number(row.unitPrice))}</span><strong>{currency(totals.lines[visiblePage * 3 + localIndex])}</strong></div>)}</div>{medicinePagination()}<div className="rx-totals"><strong>Total payable</strong><strong>{currency(amountDue)}</strong></div>{amountDue !== totals.amount ? <p>The final amount is calculated by the billing service.</p> : null}</section>
         <section className="rx-card"><h2><FiCreditCard />Payment</h2><fieldset disabled={busy}><label className="rx-field"><span>Payment Method</span><select value={draft.paymentMethod} onChange={(event) => change((current) => ({ ...current, paymentMethod: event.target.value }))}>{['Cash', 'UPI', 'Card'].map((method) => <option key={method} value={method}>{method}</option>)}</select></label>{draft.paymentMethod !== 'Cash' ? <label className="rx-field"><span>Transaction Reference *</span><input required value={draft.transactionReference} onChange={(event) => change((current) => ({ ...current, transactionReference: event.target.value }))} /></label> : null}<p>Record payment only after cash is received or the card / UPI transaction is confirmed.</p><div className="rx-payment-amount">{currency(amountDue)}</div><button className="rx-primary" type="submit">{busy ? 'Recording payment...' : 'Confirm Payment'}</button></fieldset><button disabled={busy} type="button" onClick={() => navigate('/pharmacist/dispensing?step=medicines')}>Back to Prescription</button></section>
@@ -1084,10 +1168,10 @@ export default function PrescriptionWorkspace() {
             {patientField('prescriptionDate', 'Prescription Date', 'date', { required: true })}
             <label className="rx-field rx-notes-field"><span>Notes</span><textarea rows={2} maxLength={2000} value={draft.patient.notes} onChange={(event) => change((current) => ({ ...current, patient: { ...current.patient, notes: event.target.value } }))} /></label>
           </div></fieldset></section>
-          <section className="rx-card rx-photo-card"><h2><FiCamera />Prescription Photo</h2><div className="rx-camera-frame"><video ref={attachVideo} autoPlay muted playsInline hidden={!cameraActive} />{!cameraActive && (draft.photo ? <Photo file={draft.photo} /> : <div className="rx-camera-empty"><FiCamera /><strong>Capture a prescription photo</strong><p>Use the camera or upload an image for reference.</p></div>)}{cameraActive ? <span className="rx-camera-ready">Camera ready</span> : null}</div>
-            <div className="rx-photo-actions">{cameraActive ? <><button className="rx-primary" type="button" onClick={capturePhoto}><FiCamera />Capture Photo</button><button type="button" onClick={() => { const next = facing === 'environment' ? 'user' : 'environment'; setFacing(next); openCamera(next) }}><FiRefreshCw />Switch Camera</button><button type="button" onClick={stopCamera}>Cancel</button></> : <><button type="button" disabled={busy || locked || cameraStarting || photoLoading} onClick={startCamera}><FiCamera />{cameraStarting ? 'Opening camera...' : draft.photo ? 'Retake' : 'Take Photo'}</button><button type="button" disabled={busy || locked || photoLoading} onClick={() => upload.current.click()}><FiUpload />Upload Image</button>{draft.photo ? <button type="button" disabled={busy || locked} aria-label="Remove prescription photo" onClick={() => change((current) => ({ ...current, photo: null }))}><FiTrash2 /></button> : null}</>}</div>
+          <section className="rx-card rx-photo-card"><h2><FiCamera />Prescription Photo</h2><div className="rx-camera-frame"><video ref={attachVideo} autoPlay muted playsInline hidden={!cameraActive} />{!cameraActive && (draft.photo ? <Photo file={draft.photo} /> : resolveSafeAttachmentUrl(draft.photoUrl, API_ASSET_BASE_URL) ? <img src={resolveSafeAttachmentUrl(draft.photoUrl, API_ASSET_BASE_URL)} alt="Saved prescription attachment" /> : <div className="rx-camera-empty"><FiCamera /><strong>Capture a prescription photo</strong><p>Use the camera or upload an image for reference.</p></div>)}{cameraActive ? <span className="rx-camera-ready">Camera ready</span> : null}</div>
+            <div className="rx-photo-actions">{cameraActive ? <><button className="rx-primary" type="button" onClick={capturePhoto}><FiCamera />Capture Photo</button><button type="button" onClick={() => { const next = facing === 'environment' ? 'user' : 'environment'; setFacing(next); openCamera(next) }}><FiRefreshCw />Switch Camera</button><button type="button" onClick={stopCamera}>Cancel</button></> : <><button type="button" disabled={busy || locked || cameraStarting || photoLoading} onClick={startCamera}><FiCamera />{cameraStarting ? 'Opening camera...' : (draft.photo || draft.photoUrl) ? 'Retake' : 'Take Photo'}</button><button type="button" disabled={busy || locked || photoLoading} onClick={() => upload.current.click()}><FiUpload />Upload Image</button>{(draft.photo || draft.photoUrl) ? <button type="button" disabled={busy || locked} aria-label="Remove prescription photo" onClick={() => change((current) => ({ ...current, photo: null, photoUrl: '' }))}><FiTrash2 /></button> : null}</>}</div>
             <input ref={upload} hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { attachPhoto(event.target.files?.[0]); event.target.value = '' }} /><input ref={nativeCamera} hidden type="file" accept="image/*" capture="environment" onChange={(event) => { attachPhoto(event.target.files?.[0]); event.target.value = '' }} />
-            {cameraError ? <p className="rx-error" role="alert">{cameraError}</p> : null}{draft.photo ? <p className="rx-attached"><FiCheckCircle /><span translate="no">{draft.photo.name}</span></p> : null}<small>Photos are saved on this device with the prescription reference. JPG, PNG or WebP, up to 10 MB.</small>
+            {cameraError ? <p className="rx-error" role="alert">{cameraError}</p> : null}{draft.photo ? <p className="rx-attached"><FiCheckCircle /><span translate="no">{draft.photo.name}</span></p> : draft.photoUrl ? <p className="rx-attached"><FiCheckCircle /><span>Saved prescription attachment restored from server.</span></p> : null}<small>Photos are saved on this device with the prescription reference. JPG, PNG or WebP, up to 10 MB.</small>
           </section>
         </div>}
         {medicinesStep && (!draft.patient.patientName.trim() ? (

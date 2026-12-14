@@ -805,7 +805,11 @@ public class PharmacyController : PharmacyApiControllerBase
 
     [HttpGet("reports/daily-sales")]
     public async Task<IActionResult> DailySales(
-        [FromQuery] DateTime date)
+        [FromQuery] string range = "30d",
+        [FromQuery] string timezone = "Asia/Kolkata",
+        [FromQuery] int? branchId = null,
+        [FromQuery] DateTime? date = null,
+        CancellationToken cancellationToken = default)
     {
         var permissionError =
             await CheckPermission(
@@ -815,22 +819,155 @@ public class PharmacyController : PharmacyApiControllerBase
         if (permissionError != null)
             return permissionError;
 
-        var reportDate =
-            date == default
-                ? DateTime.UtcNow.Date
-                : date.Date;
+        var normalizedRange = (range ?? "30d").Trim().ToLowerInvariant();
+        if (normalizedRange is not ("today" or "7d" or "30d"))
+            return BadRequest(new { success = false, message = "range must be today, 7d, or 30d." });
 
-        var result =
-            await _pharmacyService
-                .GetDailySalesReportAsync(
-                    reportDate,
-                    PharmacyId,
-                    BranchId);
+        if (branchId.HasValue && branchId.Value <= 0)
+            return BadRequest(new { success = false, message = "branchId must be positive." });
+
+        var tzId = string.IsNullOrWhiteSpace(timezone) ? "Asia/Kolkata" : timezone.Trim();
+        if (!TimeZoneInfo.TryFindSystemTimeZoneById(tzId, out var tz))
+            return BadRequest(new { success = false, message = $"Invalid IANA timezone: '{tzId}'." });
+
+        var pharmacyId = PharmacyId;
+        var isAssignedUser = await _db.Users.AsNoTracking().AnyAsync(
+            u => u.Id == UserId &&
+                 u.PharmacyId == pharmacyId &&
+                 u.IsActive &&
+                 (u.Role == "PharmacyAdmin" || u.Role == "Pharmacist"),
+            cancellationToken);
+        if (!isAssignedUser)
+            return StatusCode(403, new { success = false, message = "Pharmacy assignment is invalid." });
+
+        var authorizedBranchIds = new List<int>();
+        if (User.IsInRole("Pharmacist"))
+        {
+            var assigned = await _db.PharmacyBranchIdentities.AsNoTracking()
+                .Where(x => x.PharmacyId == pharmacyId && x.ExistingBranchId == BranchId)
+                .Select(x => (int?)x.BranchId)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (branchId.HasValue && (!assigned.HasValue || branchId.Value != assigned.Value))
+                return StatusCode(403, new { success = false, message = "You can view sales only for your assigned branch." });
+
+            var isBranchActive = await _db.Branches.AsNoTracking()
+                .AnyAsync(b => b.Id == BranchId && b.PharmacyId == pharmacyId && b.IsActive, cancellationToken);
+            if (!isBranchActive)
+                return StatusCode(403, new { success = false, message = "No valid assigned pharmacy branch." });
+
+            authorizedBranchIds.Add(BranchId);
+        }
+        else if (branchId.HasValue)
+        {
+            var internalBranchId = await _db.PharmacyBranchIdentities.AsNoTracking()
+                .Where(x => x.PharmacyId == pharmacyId && x.BranchId == branchId.Value)
+                .Select(x => (int?)x.ExistingBranchId)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (!internalBranchId.HasValue ||
+                !await _db.Branches.AsNoTracking().AnyAsync(
+                    b => b.Id == internalBranchId.Value && b.PharmacyId == pharmacyId && b.IsActive,
+                    cancellationToken))
+            {
+                return NotFound(new { success = false, message = "Branch not found in your pharmacy." });
+            }
+
+            authorizedBranchIds.Add(internalBranchId.Value);
+        }
+        else
+        {
+            authorizedBranchIds = await _db.Branches.AsNoTracking()
+                .Where(b => b.PharmacyId == pharmacyId && b.IsActive)
+                .Select(b => b.Id)
+                .ToListAsync(cancellationToken);
+        }
+
+        var localNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz);
+        var endLocalDate = date.HasValue ? date.Value.Date : localNow.Date;
+        var days = normalizedRange == "today" ? 1 : normalizedRange == "7d" ? 7 : 30;
+        var startLocalDate = endLocalDate.AddDays(1 - days);
+
+        var utcFrom = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(startLocalDate, DateTimeKind.Unspecified), tz);
+        var utcUntil = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(endLocalDate.AddDays(1), DateTimeKind.Unspecified), tz);
+
+        var bills = authorizedBranchIds.Count == 0
+            ? new List<(DateTime BillDate, decimal GrandTotal)>()
+            : (await _db.PharmacyBills.AsNoTracking()
+                .Where(x => x.PharmacyId == pharmacyId
+                            && authorizedBranchIds.Contains(x.BranchId)
+                            && (x.PaymentStatus == "Paid" || x.PaymentStatus == "Completed")
+                            && x.BillDate >= utcFrom
+                            && x.BillDate < utcUntil)
+                .Select(x => new { x.BillDate, x.GrandTotal })
+                .ToListAsync(cancellationToken))
+                .Select(x => (x.BillDate, x.GrandTotal))
+                .ToList();
+
+        // Successful refunds within the window reduce net daily sales.
+        var refunds = authorizedBranchIds.Count == 0
+            ? new List<(DateTime RefundDate, decimal Amount)>()
+            : (await _db.PharmacyPaymentRefunds.AsNoTracking()
+                .Where(r => r.PharmacyId == pharmacyId
+                            && authorizedBranchIds.Contains(r.BranchId)
+                            && r.Status == PharmacyPaymentRefund.Succeeded
+                            && (r.CompletedAt ?? r.CreatedAt) >= utcFrom
+                            && (r.CompletedAt ?? r.CreatedAt) < utcUntil)
+                .Select(r => new { RefundDate = r.CompletedAt ?? r.CreatedAt, r.Amount })
+                .ToListAsync(cancellationToken))
+                .Select(r => (r.RefundDate, r.Amount))
+                .ToList();
+
+        var salesByDay = new Dictionary<string, (decimal Sales, int Count)>(StringComparer.Ordinal);
+        foreach (var bill in bills)
+        {
+            var utcTime = DateTime.SpecifyKind(bill.BillDate, DateTimeKind.Utc);
+            var key = TimeZoneInfo.ConvertTimeFromUtc(utcTime, tz).ToString("yyyy-MM-dd");
+            salesByDay.TryGetValue(key, out var existing);
+            salesByDay[key] = (existing.Sales + bill.GrandTotal, existing.Count + 1);
+        }
+
+        var refundsByDay = new Dictionary<string, decimal>(StringComparer.Ordinal);
+        foreach (var refund in refunds)
+        {
+            var utcTime = DateTime.SpecifyKind(refund.RefundDate, DateTimeKind.Utc);
+            var key = TimeZoneInfo.ConvertTimeFromUtc(utcTime, tz).ToString("yyyy-MM-dd");
+            refundsByDay[key] = refundsByDay.TryGetValue(key, out var cur) ? cur + refund.Amount : refund.Amount;
+        }
+
+        var dailySales = new List<object>(days);
+        decimal totalSales = 0m;
+        int totalTransactions = 0;
+
+        for (var i = 0; i < days; i++)
+        {
+            var day = startLocalDate.AddDays(i);
+            var key = day.ToString("yyyy-MM-dd");
+            salesByDay.TryGetValue(key, out var dayData);
+            refundsByDay.TryGetValue(key, out var dayRefund);
+
+            var netDaySales = Math.Round(dayData.Sales - dayRefund, 2);
+            totalSales += netDaySales;
+            totalTransactions += dayData.Count;
+
+            dailySales.Add(new
+            {
+                date = key,
+                totalSales = netDaySales,
+                transactionCount = dayData.Count
+            });
+        }
 
         return Ok(new
         {
-            Success = true,
-            Report = result
+            success = true,
+            currency = "INR",
+            range = normalizedRange,
+            timezone = tzId,
+            refundsDeducted = true,
+            totalSales = Math.Round(totalSales, 2),
+            transactionCount = totalTransactions,
+            dailySales
         });
     }
 

@@ -43,7 +43,7 @@ public sealed class PharmacyPrescriptionWizardController : ControllerBase
     { _db = db; _access = access; }
 
     [HttpGet("patients")]
-    public async Task<IActionResult> Patients([FromQuery] string? search, [FromQuery] int? branchId, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
+    public async Task<IActionResult> Patients([FromQuery] string? search, [FromQuery] int? branchId, [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken cancellationToken = default)
     {
         var a = await _access.ResolveAsync(User, branchId);
         if (a.Error != null) return StatusCode(403, new { message = a.Error });
@@ -54,14 +54,14 @@ public sealed class PharmacyPrescriptionWizardController : ControllerBase
         {
             var q = search.Trim(); query = query.Where(x => x.Name.Contains(q) || x.Phone.Contains(q));
         }
-        var total = await query.CountAsync();
+        var total = await query.CountAsync(cancellationToken);
         var rows = await query.OrderBy(x => x.Name).ThenBy(x => x.Id).Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(x => new { id = x.PharmacyPatientId, name = x.Name, phoneNumber = x.Phone, age = x.Age, gender = x.Gender }).ToListAsync();
+            .Select(x => new { id = x.PharmacyPatientId, name = x.Name, phoneNumber = x.Phone, age = x.Age, gender = x.Gender }).ToListAsync(cancellationToken);
         return Ok(new { data = new { items = rows, total, hasMore = (long)page * pageSize < total } });
     }
 
     [HttpGet("medicines")]
-    public async Task<IActionResult> Medicines([FromQuery] string? search, [FromQuery] int? branchId, [FromQuery] int page = 1, [FromQuery] int pageSize = 30)
+    public async Task<IActionResult> Medicines([FromQuery] string? search, [FromQuery] int? branchId, [FromQuery] int page = 1, [FromQuery] int pageSize = 30, CancellationToken cancellationToken = default)
     {
         var a = await _access.ResolveAsync(User, branchId);
         if (a.Error != null) return StatusCode(403, new { message = a.Error });
@@ -70,9 +70,9 @@ public sealed class PharmacyPrescriptionWizardController : ControllerBase
         var query = _db.Medicines.AsNoTracking().Where(x => x.PharmacyId == a.Pharmacy && x.BranchId == a.Branch && x.IsActive);
         if (!string.IsNullOrWhiteSpace(search))
         { var q = search.Trim(); query = query.Where(x => x.Name.Contains(q) || x.GenericName.Contains(q) || x.MedicineCode.Contains(q)); }
-        var total = await query.CountAsync();
+        var total = await query.CountAsync(cancellationToken);
         var rows = await query.OrderBy(x => x.Name).ThenBy(x => x.Id).Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(x => new { medicineId = x.Id, medicineName = x.Name, x.Strength, unitPrice = x.SellingPrice, stockQuantity = x.StockQuantity, x.GST }).ToListAsync();
+            .Select(x => new { medicineId = x.Id, medicineName = x.Name, x.Strength, unitPrice = x.SellingPrice, stockQuantity = x.StockQuantity, x.GST }).ToListAsync(cancellationToken);
         return Ok(new { data = new { items = rows, total, hasMore = (long)page * pageSize < total } });
     }
 
@@ -109,29 +109,29 @@ public sealed class PharmacyPrescriptionWizardController : ControllerBase
     }
 
     [HttpGet("drafts")]
-    public async Task<IActionResult> ListDrafts([FromQuery] int? branchId, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
+    public async Task<IActionResult> ListDrafts([FromQuery] int? branchId, [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken cancellationToken = default)
     {
         var a = await _access.ResolveAsync(User, branchId);
         if (a.Error != null) return StatusCode(403, new { message = a.Error });
         if (!await _access.CanAsync(a.User, "Prescriptions", "View")) return Forbid();
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 100);
         var query = _db.PharmacyPrescriptionDrafts.AsNoTracking().Where(x => x.PharmacyId == a.Pharmacy && x.BranchId == a.Branch && x.CreatedByUserId == a.User && x.Status == "Draft");
-        var total = await query.CountAsync();
+        var total = await query.CountAsync(cancellationToken);
         var items = await query.OrderByDescending(x => x.UpdatedAt).Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(x => new { draftId = x.Id, x.PatientName, x.DoctorName, x.UpdatedAt, medicineCount = x.Lines.Count, totalPayable = x.Lines.Sum(l => l.Amount) }).ToListAsync();
+            .Select(x => new { draftId = x.Id, x.PatientName, x.DoctorName, x.UpdatedAt, medicineCount = x.Lines.Count, totalPayable = x.Lines.Sum(l => l.Amount) }).ToListAsync(cancellationToken);
         return Ok(new { data = new { items, total, hasMore = (long)page * pageSize < total } });
     }
 
     [HttpGet("drafts/{id:int}")]
-    public async Task<IActionResult> GetDraft(int id)
+    public async Task<IActionResult> GetDraft(int id, CancellationToken cancellationToken = default)
     {
-        var draft = await _db.PharmacyPrescriptionDrafts.AsNoTracking().Include(x => x.Lines).FirstOrDefaultAsync(x => x.Id == id);
+        var draft = await _db.PharmacyPrescriptionDrafts.AsNoTracking().Include(x => x.Lines).FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (draft == null) return NotFound();
         var a = await _access.ResolveAsync(User, null, draft.BranchId);
         if (a.Error != null || a.Pharmacy != draft.PharmacyId || a.User != draft.CreatedByUserId) return Forbid();
         if (!await _access.CanAsync(a.User, "Prescriptions", "View")) return Forbid();
         var photos = await _db.PharmacyUploadedEvidences.AsNoTracking().Where(x => x.DraftId == id && x.PharmacyId == a.Pharmacy && x.BranchId == a.Branch)
-            .Select(x => new { id = x.Id, x.FileName, x.ContentType, x.UploadedAt }).ToListAsync();
+            .Select(x => new { id = x.Id, x.FileName, x.ContentType, x.UploadedAt }).ToListAsync(cancellationToken);
         return Ok(new { data = new { draft.Id, draft.PublicPatientId, draft.PatientName, draft.PatientPhone, draft.PatientAge,
             draft.PatientGender, draft.DoctorName, draft.PrescriptionDate, draft.Notes, draft.Status, draft.SubmittedPrescriptionId,
             medicines = draft.Lines.Select(x => new { x.MedicineId, x.MedicineName, x.Strength, morning = x.MorningUnits,
@@ -140,18 +140,18 @@ public sealed class PharmacyPrescriptionWizardController : ControllerBase
     }
 
     [HttpGet("prescriptions/{prescriptionId:int}/details")]
-    public async Task<IActionResult> PrescriptionDetails(int prescriptionId)
+    public async Task<IActionResult> PrescriptionDetails(int prescriptionId, CancellationToken cancellationToken = default)
     {
         var rx = await _db.Prescriptions.AsNoTracking().Include(x => x.Medicines)
-            .FirstOrDefaultAsync(x => x.Id == prescriptionId);
+            .FirstOrDefaultAsync(x => x.Id == prescriptionId, cancellationToken);
         if (rx == null) return NotFound();
         var a = await _access.ResolveAsync(User, null, rx.BranchId);
         if (a.Error != null || a.Pharmacy != rx.PharmacyId) return Forbid();
         if (!await _access.CanAsync(a.User, "Prescriptions", "View")) return Forbid();
-        var patient = await _db.Patients.AsNoTracking().FirstOrDefaultAsync(x => x.Id == rx.PatientId && x.PharmacyId == a.Pharmacy);
-        var doctor = await _db.Doctors.AsNoTracking().FirstOrDefaultAsync(x => x.Id == rx.DoctorId && x.PharmacyId == a.Pharmacy);
+        var patient = await _db.Patients.AsNoTracking().FirstOrDefaultAsync(x => x.Id == rx.PatientId && x.PharmacyId == a.Pharmacy, cancellationToken);
+        var doctor = await _db.Doctors.AsNoTracking().FirstOrDefaultAsync(x => x.Id == rx.DoctorId && x.PharmacyId == a.Pharmacy, cancellationToken);
         var itemIds = rx.Medicines.Select(x => x.Id).ToArray();
-        var details = await _db.PharmacyPrescriptionDoseDetails.AsNoTracking().Where(x => itemIds.Contains(x.PrescriptionItemId)).ToListAsync();
+        var details = await _db.PharmacyPrescriptionDoseDetails.AsNoTracking().Where(x => itemIds.Contains(x.PrescriptionItemId)).ToListAsync(cancellationToken);
         return Ok(new { data = new { prescriptionId = rx.Id, patientId = patient?.PharmacyPatientId, patientName = patient?.Name,
             phoneNumber = patient?.Phone, age = patient?.Age, gender = patient?.Gender, doctorName = doctor?.Name,
             rx.PrescriptionDate, rx.Notes, rx.Status,

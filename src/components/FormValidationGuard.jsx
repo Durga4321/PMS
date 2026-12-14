@@ -54,7 +54,7 @@ function capitalizeStartingLetters(value) {
 
 
 function validatePhoneField(input) {
-  if (!(input instanceof HTMLInputElement)) return true
+  if (!(input instanceof HTMLInputElement) || input.type === 'search') return true
   if (!isPhone(fieldText(input))) return true
 
   const digits = onlyDigits(input.value).slice(0, 10)
@@ -80,6 +80,7 @@ function validateForm(form) {
 }
 function sanitize(input) {
   if (!(input instanceof HTMLInputElement) && !(input instanceof HTMLTextAreaElement)) return
+  if (input instanceof HTMLInputElement && input.type === 'search') return
   const text = fieldText(input)
   const cursor = input.selectionStart
   const current = input.value

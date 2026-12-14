@@ -22,6 +22,7 @@ public class AppDbContext : DbContext
     public DbSet<PharmacySubscriptionPlan> PharmacySubscriptionPlans { get; set; }
 
     public DbSet<PharmacySubscriptionRequest> PharmacySubscriptionRequests { get; set; }
+    public DbSet<PharmacySubscriptionEmailOutbox> PharmacySubscriptionEmailOutboxes { get; set; }
 
     public DbSet<PharmacistPermissionTemplate> PharmacistPermissionTemplates { get; set; }
 
@@ -157,6 +158,12 @@ public DbSet<Branch> Branches { get; set; }
             entity.HasIndex(x => x.RazorpayPaymentLinkId).IsUnique();
             entity.HasIndex(x => x.RazorpayPaymentId).IsUnique();
             entity.HasIndex(x => x.AdminId).IsUnique();
+        });
+
+        modelBuilder.Entity<PharmacySubscriptionEmailOutbox>(entity =>
+        {
+            entity.HasIndex(x => new { x.Status, x.NextAttemptAt });
+            entity.HasIndex(x => x.SubscriptionRequestId);
         });
 
         modelBuilder.Entity<PharmacySubscriptionPlan>(entity =>
@@ -1019,6 +1026,14 @@ public DbSet<Branch> Branches { get; set; }
         modelBuilder.Entity<PharmacyBill>()
             .Property(x => x.GrandTotal)
             .HasPrecision(18, 2);
+
+        modelBuilder.Entity<PharmacyBill>()
+            .Property(x => x.PaymentStatus)
+            .HasMaxLength(32);
+
+        modelBuilder.Entity<PharmacyBill>()
+            .HasIndex(x => new { x.PharmacyId, x.BranchId, x.PaymentStatus, x.BillDate })
+            .HasDatabaseName("IX_PharmacyBills_PharmacyId_BranchId_PaymentStatus_BillDate");
 
         // =================================================
         // PHARMACY BILL ITEM

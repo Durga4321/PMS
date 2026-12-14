@@ -6,10 +6,18 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AuthDemo.Services;
 
-/// <summary>
-/// Cashfree merchant used for platform subscription payments. The Super Admin's encrypted
-/// platform profile is authoritative; appsettings remains a migration fallback until it is set.
-/// </summary>
+public sealed record PlatformCashfreeCredentials(
+    int? GatewaySettingsId,
+    string Environment,
+    string AppId,
+    string SecretKey,
+    string WebhookSecret);
+
+public sealed record CheckoutOrderCreationResult(
+    PmsCashfreeOrders.Order Order,
+    int? GatewaySettingsId,
+    string CheckoutMode);
+
 public sealed class PharmacySubscriptionCashfree(
     IConfiguration config,
     PmsCashfreeSupport cashfree,
@@ -61,7 +69,123 @@ public sealed class PharmacySubscriptionCashfree(
         return credentials is not null && PmsCashfreeSupport.VerifyWebhook(body, timestamp, signature, credentials.Secret);
     }
 
-    public async Task<PmsCashfreeOrders.Order> CreateCheckoutOrderAsync(
+    public async Task<PlatformCashfreeCredentials?> ResolveActiveCredentialsAsync(CancellationToken ct)
+    {
+        var profile = await db.BranchGatewaySettings.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.PharmacyId == PlatformPharmacyId && x.BranchId == PlatformActiveBranchId, ct);
+
+        if (profile is not null &&
+            profile.Environment is "Test" or "Live" &&
+            !string.IsNullOrWhiteSpace(profile.KeyId) &&
+            !string.IsNullOrWhiteSpace(profile.EncryptedKeySecret))
+        {
+            var secretKey = cashfree.Decrypt(profile.EncryptedKeySecret);
+            var webhookSecret = !string.IsNullOrWhiteSpace(profile.EncryptedWebhookSecret)
+                ? cashfree.Decrypt(profile.EncryptedWebhookSecret)
+                : secretKey;
+
+            return new PlatformCashfreeCredentials(
+                profile.Id,
+                profile.Environment,
+                profile.KeyId,
+                secretKey,
+                webhookSecret);
+        }
+
+        if (Environment is "Test" or "Live" &&
+            !string.IsNullOrWhiteSpace(AppId) &&
+            !string.IsNullOrWhiteSpace(Secret))
+        {
+            return new PlatformCashfreeCredentials(
+                null,
+                Environment,
+                AppId!,
+                Secret!,
+                Secret!);
+        }
+
+        return null;
+    }
+
+    public async Task<PlatformCashfreeCredentials?> ResolveCredentialsForRequestAsync(
+        PharmacySubscriptionRequest request,
+        CancellationToken ct)
+    {
+        if (request.GatewaySettingsId.HasValue)
+        {
+            var profile = await db.BranchGatewaySettings.AsNoTracking()
+                .FirstOrDefaultAsync(
+                    x => x.Id == request.GatewaySettingsId.Value && x.PharmacyId == PlatformPharmacyId,
+                    ct);
+
+            if (profile is not null &&
+                profile.Environment is "Test" or "Live" &&
+                !string.IsNullOrWhiteSpace(profile.KeyId) &&
+                !string.IsNullOrWhiteSpace(profile.EncryptedKeySecret))
+            {
+                var secretKey = cashfree.Decrypt(profile.EncryptedKeySecret);
+                var webhookSecret = !string.IsNullOrWhiteSpace(profile.EncryptedWebhookSecret)
+                    ? cashfree.Decrypt(profile.EncryptedWebhookSecret)
+                    : secretKey;
+
+                return new PlatformCashfreeCredentials(
+                    profile.Id,
+                    profile.Environment,
+                    profile.KeyId,
+                    secretKey,
+                    webhookSecret);
+            }
+        }
+
+        return await ResolveActiveCredentialsAsync(ct);
+    }
+
+    public async Task<bool> IsOrderGatewayConfiguredAsync(CancellationToken ct) =>
+        await ResolveActiveCredentialsAsync(ct) is not null;
+
+    public async Task<bool> VerifyWebhookSignatureAsync(
+        byte[] rawBody,
+        string timestamp,
+        string signature,
+        CancellationToken ct)
+    {
+        var profiles = await db.BranchGatewaySettings.AsNoTracking()
+            .Where(x => x.PharmacyId == PlatformPharmacyId)
+            .OrderByDescending(x => x.BranchId == PlatformActiveBranchId)
+            .ThenByDescending(x => x.Id)
+            .ToListAsync(ct);
+
+        foreach (var profile in profiles)
+        {
+            if (string.IsNullOrWhiteSpace(profile.EncryptedWebhookSecret) &&
+                string.IsNullOrWhiteSpace(profile.EncryptedKeySecret))
+                continue;
+
+            try
+            {
+                var secret = !string.IsNullOrWhiteSpace(profile.EncryptedWebhookSecret)
+                    ? cashfree.Decrypt(profile.EncryptedWebhookSecret)
+                    : cashfree.Decrypt(profile.EncryptedKeySecret);
+
+                if (PmsCashfreeSupport.VerifyWebhook(rawBody, timestamp, signature, secret))
+                    return true;
+            }
+            catch
+            {
+                // Continue checking older credential versions or config fallback.
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(Secret) &&
+            PmsCashfreeSupport.VerifyWebhook(rawBody, timestamp, signature, Secret!))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    public async Task<CheckoutOrderCreationResult> CreateCheckoutOrderAsync(
         string orderId,
         decimal amountInr,
         string customerId,
@@ -76,7 +200,7 @@ public sealed class PharmacySubscriptionCashfree(
         using var client = cashfree.Client(credentials.Environment, credentials.AppId, credentials.Secret);
         var existing = await PmsCashfreeOrders.FindAsync(client, orderId, ct);
         if (existing != null)
-            return existing;
+            return new CheckoutOrderCreationResult(existing, creds.GatewaySettingsId, ToCheckoutMode(creds.Environment));
 
         var notifyUrl = cashfree.WebhookUrl(WebhookPath);
         var orderMeta = string.IsNullOrWhiteSpace(notifyUrl)
@@ -107,12 +231,22 @@ public sealed class PharmacySubscriptionCashfree(
         {
             existing = await PmsCashfreeOrders.FindAsync(client, orderId, ct);
             if (existing != null)
-                return existing;
+                return new CheckoutOrderCreationResult(existing, creds.GatewaySettingsId, ToCheckoutMode(creds.Environment));
             response.EnsureSuccessStatusCode();
         }
 
-        return await response.Content.ReadFromJsonAsync<PmsCashfreeOrders.Order>(ct)
+        var order = await response.Content.ReadFromJsonAsync<PmsCashfreeOrders.Order>(ct)
             ?? throw new JsonException("Missing Cashfree order.");
+        return new CheckoutOrderCreationResult(order, creds.GatewaySettingsId, ToCheckoutMode(creds.Environment));
+    }
+
+    public async Task<PmsCashfreeOrders.Order?> FindOrderAsync(PharmacySubscriptionRequest request, CancellationToken ct)
+    {
+        var creds = await ResolveCredentialsForRequestAsync(request, ct)
+            ?? throw new InvalidOperationException("Platform Cashfree credentials are not configured.");
+
+        using var client = cashfree.Client(creds.Environment, creds.AppId, creds.SecretKey);
+        return await PmsCashfreeOrders.FindAsync(client, request.PaymentReference!, ct);
     }
 
     public async Task<PmsCashfreeOrders.Order?> FindOrderAsync(string orderId, CancellationToken ct)

@@ -1,3 +1,11 @@
+.branch-admin-top-search input:focus,
+.branch-admin-top-search input:focus-visible,
+.super-admin-topbar-search input:focus,
+.super-admin-topbar-search input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
 .pms-nav-search-results {
   position: absolute;
   z-index: 30;
@@ -127,7 +135,15 @@
 }
 
 /* Theme support */
-[data-pms-theme] .pms-nav-search-results {
+[data-pms-theme] .branch-admin-top-search input:focus,
+.branch-admin-top-search input:focus-visible,
+.super-admin-topbar-search input:focus,
+.super-admin-topbar-search input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.pms-nav-search-results {
   border-color: var(--pms-border);
   background: var(--pms-surface);
 }
