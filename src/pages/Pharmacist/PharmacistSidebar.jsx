@@ -65,7 +65,7 @@ function PharmacistSidebar({ activeLabel, onNavigate }) {
 
   const visibleNavigation = useMemo(
     () => pharmacistNavigation.filter((item) =>
-      item.label === 'Dashboard' || item.label === 'Notifications' || hasPharmacistPermission(permissions, item.label, 'view')
+      item.label === 'Dashboard' || item.label === 'Notifications' || item.label === 'Settings' || hasPharmacistPermission(permissions, item.label, 'view')
     ),
     [permissions]
   )
